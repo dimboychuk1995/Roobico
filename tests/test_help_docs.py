@@ -197,6 +197,13 @@ QUOTED_MESSAGES = (
     ("Clear search", "customers.md"),
     ("Add group", "customers.md"),
     ("+ New group…", "recipes.md"),
+    # закрытие WO, по которому нечего платить (остаток $0.00)
+    ("There is nothing left to pay on this work order.", "work_orders.md"),
+    ("There is nothing left to pay on this work order.", "recipes.md"),
+    ("Mark as Paid", "work_orders.md"),
+    ("Mark as Paid", "recipes.md"),
+    ("marked paid with nothing left to pay", "work_orders.md"),
+    (" to pay — record a payment instead.", "work_orders.md"),
 )
 
 

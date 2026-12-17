@@ -206,6 +206,17 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# Окно оплаты WO, когда платить нечего (остаток $0.00: скидка на весь итог
+   или всё уже внесено). Вместо полей платежа показывается это пояснение, а
+   кнопка окна становится «Mark as Paid» — WO закрывается без записи платежа.
+   Переключают режим work_orders.js (список) и work_order_details.js. #}
+{% macro nothing_to_pay_note(id) %}
+<div id="{{ id }}" class="d-none">
+  <p class="fw-semibold mb-1">There is nothing left to pay on this work order.</p>
+  <p class="text-muted mb-0">Mark as Paid closes it without recording a payment. To reopen it later, open the work order and click Unpaid.</p>
+</div>
+{% endmacro %}
+
 {# Пустое состояние списка/таблицы: иконка + заголовок + подсказка.
    Стили — .empty-state в public.css. #}
 {% macro empty_state(title, hint=None) %}

@@ -69,6 +69,7 @@ from app.blueprints.work_orders.services.payments import (
     _build_work_order_payment_summary,
     _sum_active_work_order_payments,
     _sync_work_order_payment_state,
+    close_work_order_without_payment,
 )
 from app.blueprints.work_orders.services.bulk_payments import (
     apply_bulk_payment,
@@ -1850,6 +1851,63 @@ def api_work_order_payment(work_order_id):
     }), 200
 
 
+@work_orders_bp.post("/work_orders/api/work_orders/<work_order_id>/mark-paid")
+@login_required
+@permission_required("work_orders.manage_payments")
+def api_work_order_mark_paid(work_order_id):
+    """
+    Close a work order that has nothing left to pay (total $0.00 after a
+    discount, or everything already paid) — status becomes paid, no payment
+    record is created. Refused while a balance remains.
+    """
+    if not has_permission("work_orders.view_costs"):
+        return jsonify({"ok": False, "error": "forbidden", "required": "work_orders.view_costs"}), 403
+
+    shop_db, shop = get_shop_db()
+    if shop_db is None:
+        return jsonify({"ok": False, "error": "shop_db_missing"}), 200
+
+    wo_id = oid(work_order_id)
+    if not wo_id:
+        return jsonify({"ok": False, "error": "invalid_work_order_id"}), 200
+
+    wo = shop_db.work_orders.find_one({"_id": wo_id, "shop_id": shop["_id"], "is_active": True})
+    if not wo:
+        return jsonify({"ok": False, "error": "work_order_not_found"}), 200
+
+    old_status = (wo.get("status") or "open").strip().lower()
+    if old_status in ("estimate", "estimated", "quote", "quoted"):
+        return jsonify({"ok": False, "error": "estimate_cannot_receive_payments",
+                        "message": "This is an estimate — convert it to a work order first."}), 200
+
+    if old_status == "paid":
+        # Повторный клик по уже закрытому WO: тот же ответ, ничего не пишем.
+        summary = _build_work_order_payment_summary(wo, _sum_active_work_order_payments(shop_db, wo_id))
+    else:
+        summary, refusal = close_work_order_without_payment(shop_db, wo, current_user_id(), utcnow())
+        if refusal:
+            return jsonify(refusal), 200
+        # Статус стал paid — привязанные записи календаря следом.
+        _sync_calendar_with_wo(shop_db, shop, wo_id)
+        label = audit_log.wo_label(wo)
+        audit_log.log_event(
+            "status", "work_order", wo_id, label=label,
+            summary=(f"{label}: marked paid with nothing left to pay "
+                     f"(total ${summary['grand_total']:.2f}, payments ${summary['paid_amount']:.2f})"),
+            changes=[audit_log.change("status", old_status, "paid")],
+            details={"grand_total": summary["grand_total"], "paid_amount": summary["paid_amount"],
+                     "without_payment": True},
+        )
+
+    return jsonify({
+        "ok": True,
+        "status": "paid",
+        "is_fully_paid": True,
+        "amount_paid": summary["paid_amount"],
+        "remaining_balance": summary["remaining_balance"],
+    }), 200
+
+
 @work_orders_bp.get("/work_orders/api/work_orders/<work_order_id>/payments")
 @login_required
 @permission_required_any("work_orders.manage_payments", "work_orders.view_costs")
@@ -1906,6 +1964,9 @@ def api_get_work_order_payments(work_order_id):
         "paid_amount": summary["paid_amount"],
         "remaining_balance": summary["remaining_balance"],
         "status": summary["status"],
+        # Остатка нет (итог $0.00 или всё внесено): окно оплаты предлагает
+        # закрыть WO без платежа (mark-paid) вместо суммы, которую не принять.
+        "nothing_to_pay": summary["is_fully_paid"],
         "customer_email": customer_email,
         "customer_contacts": customer_contacts,
         "payments": payment_list

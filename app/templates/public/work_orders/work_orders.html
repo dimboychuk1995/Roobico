@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_modal with context %}
-{% from "components/ui.html" import empty_state, wo_status_badge, group_filter_control %}
+{% from "components/ui.html" import empty_state, wo_status_badge, group_filter_control, nothing_to_pay_note %}
 
 {% block page_title %}Work Orders{% endblock %}
 
@@ -36,8 +36,9 @@
         <div class="small fw-normal text-muted text-nowrap">incl. -${{ "%.2f"|format(w.discount_total) }} discount</div>
       {% endif %}
     </td>
-    <td class="text-end">${{ "%.2f"|format(w.balance or 0) }}</td>
-    <td class="text-center">
+    {# data-wo-cell: после оплаты из списка work_orders.js обновляет эти ячейки на месте. #}
+    <td class="text-end" data-wo-cell="balance">${{ "%.2f"|format(w.balance or 0) }}</td>
+    <td class="text-center" data-wo-cell="status">
       {% if w.mechanic_done %}
         <span class="badge text-bg-success" title="The mechanic finished this job and it awaits your review">Mechanic done</span>
       {% elif w.is_in_progress %}
@@ -439,36 +440,39 @@
           <div class="small">Remaining Balance: <strong id="paymentListRemainingBalance">—</strong></div>
         </div>
 
-        <div class="mb-3">
-          <label class="form-label">Payment Amount</label>
-          <input type="number" id="paymentListAmountInput" class="form-control" inputmode="decimal" placeholder="0.00" step="0.01" min="0">
-          <small class="text-muted" id="paymentListAmountHelp"></small>
-        </div>
+        <div id="paymentListFields">
+          <div class="mb-3">
+            <label class="form-label">Payment Amount</label>
+            <input type="number" id="paymentListAmountInput" class="form-control" inputmode="decimal" placeholder="0.00" step="0.01" min="0">
+            <small class="text-muted" id="paymentListAmountHelp"></small>
+          </div>
 
-        <div class="mb-3">
-          <label class="form-label">Payment Method</label>
-          <select id="paymentListMethodInput" class="form-select">
-            <option value="cash">Cash</option>
-            <option value="check">Check</option>
-            <option value="credit_card">Credit Card</option>
-            <option value="ach">ACH</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
+          <div class="mb-3">
+            <label class="form-label">Payment Method</label>
+            <select id="paymentListMethodInput" class="form-select">
+              <option value="cash">Cash</option>
+              <option value="check">Check</option>
+              <option value="credit_card">Credit Card</option>
+              <option value="ach">ACH</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
 
-        <div class="mb-3">
-          <label class="form-label">Payment Date</label>
-          <input type="date" id="paymentListDateInput" class="form-control" value="{{ today_date_input_value or '' }}">
-        </div>
+          <div class="mb-3">
+            <label class="form-label">Payment Date</label>
+            <input type="date" id="paymentListDateInput" class="form-control" value="{{ today_date_input_value or '' }}">
+          </div>
 
-        <div class="mb-3">
-          <label class="form-label">Notes (optional)</label>
-          <textarea id="paymentListNotesInput" class="form-control" rows="2" placeholder="e.g., Check #12345, etc."></textarea>
-        </div>
+          <div class="mb-3">
+            <label class="form-label">Notes (optional)</label>
+            <textarea id="paymentListNotesInput" class="form-control" rows="2" placeholder="e.g., Check #12345, etc."></textarea>
+          </div>
 
-        <div id="paymentListAttBlock">
-          {{ attachments_block(entity_type="work_order_payment", entity_id="", heading="Attachments", compact=true) }}
+          <div id="paymentListAttBlock">
+            {{ attachments_block(entity_type="work_order_payment", entity_id="", heading="Attachments", compact=true) }}
+          </div>
         </div>
+        {{ nothing_to_pay_note("paymentListNothingToPay") }}
       </div>
 
       <div class="modal-footer">

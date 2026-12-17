@@ -45,7 +45,10 @@ discount when discount_total > 0). `grand_total` is already AFTER the
 discount: grand_total = labor_total + parts_total - discount_total +
 sales_tax_total — use grand_total for revenue, never re-add the parts.
 Unpaid balance = grand_total minus sum of active work_order_payments for
-the WO.
+the WO. A "paid" work order may have NO payment records: when nothing was
+left to pay (grand_total 0 after a discount, or free work) the user closes
+it with "Mark as Paid", which only sets the status — an empty
+work_order_payments for a paid WO is not an error and not a debt.
 Mechanic progress: `mechanic_done: bool` (every mechanic who worked on the
 WO pressed Done — the "Mechanic done" badge), `mechanic_done_marks:
 [{user_id, name, at}]` (who already pressed Done), `manager_confirmed:

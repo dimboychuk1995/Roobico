@@ -622,6 +622,15 @@ A price you edit by hand is never overwritten.
     little less than the balance, because the discount lowers the tax too.
     A **paid** work order is locked, so give the discount before the last
     payment (or click Unpaid first — that deletes its payments).
+  - **A discount for the whole total (Total $0.00).** A 100% discount, or a
+    dollar discount equal to the whole amount, leaves nothing to pay. Save
+    does **not** close such a work order by itself — it stays open so you
+    can keep working on it. When it is finished, click **Paid** (or **Pay**
+    in its row of the list): the dialog says "There is nothing left to pay
+    on this work order." and its button reads **Mark as Paid** — that closes
+    the work order without recording a payment (see "Payments"). Core
+    charges are never discounted, so a work order with cores still has that
+    amount to pay even at 100%.
   - **Where it shows.** The invoice/PDF, the work-order email, the customer
     portal, the authorization page/email and the mobile work-order screen
     print one line **Discount** (or **Discount (10%)**) with a minus sign,
@@ -697,6 +706,33 @@ Balance are shown; amount pre-filled with the balance. Methods: **Cash,
 Check, Credit Card, ACH, Other**. Partial payments are supported; overpaying
 is blocked. Attachments (check photo etc.) can be added. A payment receipt
 email can be sent.
+
+**Nothing left to pay (Remaining Balance $0.00).** A payment of $0 cannot be
+recorded, so a work order with a zero balance is closed differently. It
+happens when a discount covers the whole total, when the job was done free
+of charge (every line is $0), or when the total was lowered to what the
+customer has already paid. Open the same dialog — **Paid** on the work order
+page or **Pay** in the row of the list. Instead of the amount, method and
+date it shows "There is nothing left to pay on this work order." and the
+button reads **Mark as Paid**. Click it:
+
+- the work order becomes **Paid** and locks, exactly like after a payment
+  for the whole balance;
+- **no payment record is created** — nothing is added to the Payments tab,
+  the Payments Summary report or the customer's payments, and there is no
+  receipt to send; payments recorded earlier stay as they are;
+- Reports → Activity Journal shows who closed it ("marked paid with nothing
+  left to pay", with the total and the payments at that moment).
+
+It needs the same "Manage payments" permission as recording a payment. To
+reopen the work order, open it and click **Unpaid** (as on any paid work
+order, Unpaid deletes the payments recorded on it earlier). While money is
+still owed the dialog is the ordinary Record Payment and there is no Mark
+as Paid button — a work order with a balance cannot be closed this way. If
+the total grew while the dialog was open (somebody saved the work order),
+the answer is "This work order still has $… to pay — record a payment
+instead." — close the dialog and open it again. Estimates cannot be closed:
+convert the estimate to a work order first.
 
 **Bulk Payment** (list page): pick a customer, enter the amount received,
 click **Auto-Distribute** — it spreads the money across the oldest unpaid

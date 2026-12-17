@@ -747,6 +747,185 @@ def test_full_discount_without_payments_leaves_the_wo_open(app, mongo, wd):
     assert doc["totals"]["grand_total"] == 50.0        # остались только коры
 
 
+# ───────────────────────── закрытие WO без платежа ─────────────────────────
+
+
+def _zero_total_wo(app, mongo, wd, **kwargs):
+    """WO, у которого скидка 100% съела весь итог (коров нет): Total $0.00,
+    платить нечего — платёж на $0 сервер не принимает."""
+    rows = _rows()
+    rows[0]["parts"][0]["core_charge"] = 0
+    wo = _insert_wo(app, mongo, wd, rows, taxable=False, **kwargs)
+    wo = _with_discount(app, mongo, wo, "percent", 100)
+    assert wo["totals"]["grand_total"] == 0.0 and wo["totals"]["discount_total"] > 0
+    return wo
+
+
+def _mark_paid(client, wo):
+    return _post(client, f"/work_orders/api/work_orders/{wo['_id']}/mark-paid", {})
+
+
+def _payments(mongo, wo):
+    return list(mongo[SHOP_A_DB].work_order_payments.find({"work_order_id": wo["_id"], "is_active": True}))
+
+
+def _status_events(mongo, wo):
+    return list(mongo["roobico_test_master"].audit_journal.find(
+        {"entity_id": str(wo["_id"]), "action": "status"}))
+
+
+def test_wo_discounted_to_zero_is_closed_without_a_payment(app, mongo, wd):
+    """Скидка на весь итог: окно оплаты узнаёт, что платить нечего, и WO
+    закрывается отдельным действием — без записи платежа."""
+    wo = _zero_total_wo(app, mongo, wd)
+    client = _client(app)
+
+    info = client.get(f"/work_orders/api/work_orders/{wo['_id']}/payments").get_json()
+    assert info["grand_total"] == 0.0 and info["remaining_balance"] == 0.0
+    assert info["nothing_to_pay"] is True
+
+    # платёж на $0 по-прежнему не принимается — на этом владелец и застревал
+    j = _post(client, f"/work_orders/api/work_orders/{wo['_id']}/payment",
+              {"amount": 0, "payment_method": "cash"}).get_json()
+    assert j["ok"] is False and j["error"] == "invalid_amount"
+    assert _doc(mongo, wo["_id"])["status"] == "open"
+
+    j = _mark_paid(client, wo).get_json()
+    assert j == {"ok": True, "status": "paid", "is_fully_paid": True, "amount_paid": 0.0, "remaining_balance": 0.0}
+
+    doc = _doc(mongo, wo["_id"])
+    assert doc["status"] == "paid"
+    assert doc["totals"] == wo["totals"] and doc["labors_rev"] == wo["labors_rev"]
+    assert _payments(mongo, wo) == [], "closing a zero total must not invent a payment"
+    events = _status_events(mongo, wo)
+    assert len(events) == 1
+    assert "nothing left to pay" in events[0]["summary"]
+    assert events[0]["changes"][0]["old"] == "open" and events[0]["changes"][0]["new"] == "paid"
+
+    # второй клик (двойное нажатие) — тот же ответ, без второй записи в журнале
+    assert _mark_paid(client, wo).get_json()["ok"] is True
+    assert len(_status_events(mongo, wo)) == 1
+
+    # закрытый так WO — обычный paid: Unpaid его открывает
+    j = _post(client, f"/work_orders/api/work_orders/{wo['_id']}/status", {"status": "open"}).get_json()
+    assert j["ok"] is True and _doc(mongo, wo["_id"])["status"] == "open"
+
+
+def test_wo_in_progress_with_a_zero_total_can_be_closed_too(app, mongo, wd):
+    wo = _zero_total_wo(app, mongo, wd, status="in_progress")
+    assert _mark_paid(_client(app), wo).get_json()["status"] == "paid"
+    assert _doc(mongo, wo["_id"])["status"] == "paid"
+
+
+def test_wo_whose_payments_already_cover_the_total_is_closed(app, mongo, wd):
+    """Итог уменьшили до уже внесённого (например, убрали позицию после
+    платежа): остаток $0.00, статус open — закрывается, платежи на месте."""
+    wo = _new_wo(app, mongo, wd, taxable=False)
+    _pay(mongo, wd, wo, 100.0)
+    wo = _with_discount(app, mongo, wo, "amount", _r2(wo["totals"]["grand_total"] - 100.0))
+    assert wo["totals"]["grand_total"] == 100.0 and _doc(mongo, wo["_id"])["status"] == "open"
+
+    client = _client(app)
+    info = client.get(f"/work_orders/api/work_orders/{wo['_id']}/payments").get_json()
+    assert info["remaining_balance"] == 0.0 and info["nothing_to_pay"] is True
+
+    j = _mark_paid(client, wo).get_json()
+    assert j["ok"] is True and j["amount_paid"] == 100.0 and j["remaining_balance"] == 0.0
+    assert _doc(mongo, wo["_id"])["status"] == "paid"
+    assert [p["amount"] for p in _payments(mongo, wo)] == [100.0]
+
+
+@pytest.mark.parametrize("status", ["open", "in_progress"])
+def test_mark_paid_is_refused_while_a_balance_remains(app, mongo, wd, status):
+    """Кнопка не становится способом закрыть неоплаченный счёт: с остатком —
+    отказ с суммой, WO и его статус не тронуты."""
+    wo = _new_wo(app, mongo, wd, taxable=False, status=status)
+    _pay(mongo, wd, wo, 100.0)
+    remaining = _r2(wo["totals"]["grand_total"] - 100.0)
+    client = _client(app)
+
+    info = client.get(f"/work_orders/api/work_orders/{wo['_id']}/payments").get_json()
+    assert info["nothing_to_pay"] is False and info["remaining_balance"] == remaining
+    before = _doc(mongo, wo["_id"])
+
+    j = _mark_paid(client, wo).get_json()
+    assert j["ok"] is False and j["error"] == "balance_remaining"
+    assert j["remaining_balance"] == remaining
+    assert j["message"] == f"This work order still has ${remaining:,.2f} to pay — record a payment instead."
+
+    assert _doc(mongo, wo["_id"]) == before, "a refusal must not write anything"
+    assert before["status"] == status
+    assert _status_events(mongo, wo) == []
+
+
+def test_mark_paid_rechecks_the_total_at_the_moment_of_writing(app, mongo, wd, monkeypatch):
+    """Между чтением и записью WO подорожал (сохранение другого человека
+    двигает labors_rev): статус пишется по свежим суммам — paid не станет."""
+    from app.blueprints.work_orders.services import payments as pay_service
+
+    wo = _zero_total_wo(app, mongo, wd)
+    real_summary = pay_service._payment_status_summary
+    grown = {"done": False}
+
+    def summary_then_someone_saves(shop_db, doc, session=None):
+        result = real_summary(shop_db, doc, session=session)
+        if not grown["done"]:
+            grown["done"] = True
+            mongo[SHOP_A_DB].work_orders.update_one(
+                {"_id": wo["_id"]},
+                {"$set": {"totals.grand_total": 75.0, "totals.discount_total": 0.0, "totals.discount_value": 0.0},
+                 "$inc": {"labors_rev": 1}})
+        return result
+
+    monkeypatch.setattr(pay_service, "_payment_status_summary", summary_then_someone_saves)
+    j = _mark_paid(_client(app), wo).get_json()
+    assert j["ok"] is False and j["error"] == "balance_remaining"
+    assert j["remaining_balance"] == 75.0
+    assert _doc(mongo, wo["_id"])["status"] == "open"
+
+
+def test_estimate_cannot_be_marked_paid(app, mongo, wd):
+    wo = _zero_total_wo(app, mongo, wd, status="estimate")
+    j = _mark_paid(_client(app), wo).get_json()
+    assert j["ok"] is False and j["error"] == "estimate_cannot_receive_payments"
+    assert _doc(mongo, wo["_id"])["status"] == "estimate"
+
+
+def test_mark_paid_needs_the_payments_permission(app, mongo, wd):
+    wo = _zero_total_wo(app, mongo, wd)
+    assert _mark_paid(_client(app, MECHANIC), wo).status_code == 403
+    assert _doc(mongo, wo["_id"])["status"] == "open"
+    # советник без права на скидку платежи принимает — и закрыть может
+    assert _mark_paid(_client(app, NO_DISCOUNT), wo).get_json()["ok"] is True
+
+
+def test_another_shops_work_order_cannot_be_marked_paid(app, mongo, wd):
+    wo = _zero_total_wo(app, mongo, wd)
+    mongo[SHOP_A_DB].work_orders.update_one({"_id": wo["_id"]}, {"$set": {"shop_id": ObjectId()}})
+    j = _mark_paid(_client(app), wo).get_json()
+    assert j["ok"] is False and j["error"] == "work_order_not_found"
+    assert _doc(mongo, wo["_id"])["status"] == "open"
+    mongo[SHOP_A_DB].work_orders.delete_one({"_id": wo["_id"]})
+
+
+def test_payment_dialogs_offer_to_close_a_work_order_with_nothing_to_pay(app, mongo, wd):
+    """Оба окна Record Payment (список и страница WO) несут блок «платить
+    нечего» и обёртку полей платежа, которые переключает JS."""
+    wo = _zero_total_wo(app, mongo, wd)
+    client = _client(app)
+
+    listing = client.get("/work_orders").get_data(as_text=True)
+    assert 'id="paymentListFields"' in listing and 'id="paymentListNothingToPay"' in listing
+    assert "There is nothing left to pay on this work order." in listing
+    assert 'data-wo-cell="balance"' in listing and 'data-wo-cell="status"' in listing
+
+    details = client.get(f"/work_orders/details?work_order_id={wo['_id']}")
+    assert details.status_code == 200
+    html = details.get_data(as_text=True)
+    assert 'id="paymentFields"' in html and 'id="paymentNothingToPay"' in html
+    assert "There is nothing left to pay on this work order." in html
+
+
 def test_lowering_a_discount_is_never_refused(app, mongo, wd):
     """Итог уже ниже оплаченного (позиции убрали после платежа) — уменьшить
     скидку, чтобы это исправить, можно."""

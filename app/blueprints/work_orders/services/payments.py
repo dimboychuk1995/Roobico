@@ -35,6 +35,37 @@ def _build_work_order_payment_summary(wo: dict, paid_amount: float) -> dict:
     }
 
 
+def close_work_order_without_payment(shop_db, wo: dict, user_id, now):
+    """
+    Закрыть как paid WO, по которому нечего платить: итог $0.00 (скидка на
+    всю сумму, гарантийная работа) либо всё уже внесено платежами, а статус
+    остался открытым (итог уменьшили после платежа). Платёж на $0 записать
+    нельзя, поэтому запись платежа не создаётся — меняется только статус.
+
+    Сам по себе нулевой итог WO не закрывает (новый пустой WO тоже $0.00, а
+    paid блокирует правку) — только это явное действие пользователя.
+
+    Статус пишет _sync_work_order_payment_state (CAS по labors_rev): если
+    тоталы выросли между чтением и записью, WO paid не станет. Возвращает
+    (сводка, None) либо (None, отказ для JSON-ответа) — при остатке отказ
+    ничего не пишет.
+    """
+    summary = _build_work_order_payment_summary(
+        wo, _sum_active_work_order_payments(shop_db, wo.get("_id"))
+    )
+    if summary["is_fully_paid"]:
+        summary = _sync_work_order_payment_state(shop_db, wo, user_id, now) or summary
+        if summary.get("status") == "paid":
+            return summary, None
+    remaining = round2(summary.get("remaining_balance") or 0)
+    return None, {
+        "ok": False,
+        "error": "balance_remaining",
+        "message": f"This work order still has ${remaining:,.2f} to pay — record a payment instead.",
+        "remaining_balance": remaining,
+    }
+
+
 def _payment_status_summary(shop_db, wo: dict, session=None) -> dict:
     """Сводка оплаты по прочитанному документу WO и сумме активных платежей;
     status — что записать в WO."""

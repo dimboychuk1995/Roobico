@@ -25,6 +25,10 @@
 <p>When the remaining balance reaches $0 the work order becomes <strong>Paid</strong> and locks. Partial payments leave it Open with a reduced balance.</p>
 {% endcall %}
 
+{% call note("Nothing left to pay") %}
+A payment of $0 cannot be recorded. When the Remaining Balance is already $0.00 — a discount covers the whole total, the job was free of charge, or the total was lowered to what the customer has paid — the same dialog shows "There is nothing left to pay on this work order." and its button reads {{ ui("Mark as Paid") }}. It closes the work order without creating a payment; {{ ui("Unpaid") }} on the work order page reopens it.
+{% endcall %}
+
 <h2>Where to see payments</h2>
 <ul>
   <li>Work Orders → <strong>Payments</strong> tab — every payment with search, date filter and totals.</li>

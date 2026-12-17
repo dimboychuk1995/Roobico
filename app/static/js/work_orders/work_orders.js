@@ -43,7 +43,8 @@
     try { data = await res.json(); } catch { data = null; }
 
     if (!res.ok || !data || data.ok !== true) {
-      const msg = (data && (data.error || data.message)) ? (data.error || data.message) : "Failed to update.";
+      // message — текст для человека; error — код («overpayment»), только если текста нет.
+      const msg = (data && (data.message || data.error)) ? (data.message || data.error) : "Failed to update.";
       throw new Error(msg);
     }
 
@@ -74,6 +75,43 @@
 
   function _genTempId() {
     var h = ''; for (var i = 0; i < 24; i++) h += Math.floor(Math.random() * 16).toString(16); return h;
+  }
+
+  // Остатка нет (итог $0.00 после скидки или всё уже внесено): платёж на $0
+  // принять нельзя, поэтому окно вместо полей платежа предлагает закрыть WO
+  // без платежа — кнопка становится «Mark as Paid».
+  function setNothingToPayMode(on) {
+    const modalEl = document.getElementById("paymentModalList");
+    if (!modalEl) return;
+    modalEl.dataset.nothingToPay = on ? "1" : "";
+    document.getElementById("paymentListFields")?.classList.toggle("d-none", on);
+    document.getElementById("paymentListNothingToPay")?.classList.toggle("d-none", !on);
+    const label = on ? "Mark as Paid" : "Record Payment";
+    const title = modalEl.querySelector(".modal-title");
+    if (title) title.textContent = label;
+    const submit = document.getElementById("paymentListSubmitBtn");
+    if (submit) submit.textContent = label;
+  }
+
+  function isNothingToPayMode() {
+    return document.getElementById("paymentModalList")?.dataset.nothingToPay === "1";
+  }
+
+  // Строки этого WO (он может стоять и в блоке «In Work», и в списке) после
+  // платежа: остаток, а при полной оплате — бэдж Paid и без кнопки Pay.
+  function applyPaymentToRows(workOrderId, data) {
+    document.querySelectorAll(".js-mark-paid").forEach(function (btn) {
+      if (String(btn.dataset.workOrderId || "") !== String(workOrderId)) return;
+      const row = btn.closest("tr");
+      if (!row) return;
+      const balance = Number(data && data.remaining_balance);
+      const balanceCell = row.querySelector('[data-wo-cell="balance"]');
+      if (balanceCell && Number.isFinite(balance)) balanceCell.textContent = `$${Math.max(0, balance).toFixed(2)}`;
+      if (!data || !data.is_fully_paid) return;
+      const statusCell = row.querySelector('[data-wo-cell="status"]');
+      if (statusCell) statusCell.innerHTML = '<span class="badge text-bg-success">Paid</span>';
+      btn.remove();
+    });
   }
 
   // ========== MARK PAID BUTTON LOGIC ==========
@@ -108,6 +146,8 @@
         if (paymentDateInput._flatpickr) { paymentDateInput._flatpickr.setDate(paymentDateInput.value || null, false, "Y-m-d"); }
       }
 
+      setNothingToPayMode(!!data.nothing_to_pay);
+
       // Show modal
       const modal = new bootstrap.Modal(document.getElementById("paymentModalList"));
 
@@ -139,6 +179,26 @@
       const submitBtn = e.target.closest("#paymentListSubmitBtn");
       if (!submitBtn) return;
       if (!currentWorkOrderId) return;
+
+    if (isNothingToPayMode()) {
+      const closingId = currentWorkOrderId;
+      const closeText = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving...";
+      try {
+        const data = await postJson(`/work_orders/api/work_orders/${encodeURIComponent(closingId)}/mark-paid`, {});
+        bootstrap.Modal.getInstance(document.getElementById("paymentModalList"))?.hide();
+        applyPaymentToRows(closingId, data);
+        appAlert("Work order marked as paid.", 'success');
+        currentWorkOrderId = null;
+      } catch (err) {
+        appAlert(err.message || "Failed to mark the work order as paid.", 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = closeText;
+      }
+      return;
+    }
 
     const amount = parseFloat(document.getElementById("paymentListAmountInput").value || "0");
     const paymentMethod = document.getElementById("paymentListMethodInput").value;
@@ -174,15 +234,7 @@
       modal.hide();
 
       // Update UI
-      if (data.is_fully_paid) {
-        const row = document.querySelector(`button[data-work-order-id="${currentWorkOrderId}"]`)?.closest("tr");
-        if (row) {
-          const td = row.querySelector("td:nth-child(7)");
-          if (td) {
-            td.innerHTML = '<span class="badge bg-success">Paid</span>';
-          }
-        }
-      }
+      applyPaymentToRows(currentWorkOrderId, data);
 
       appAlert("Payment recorded successfully!", 'success');
       currentWorkOrderId = null;

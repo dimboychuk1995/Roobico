@@ -5558,6 +5558,22 @@
       document.addEventListener("visibilitychange", () => { if (!document.hidden) pollLiveState(); });
     }
 
+    // Остатка нет (итог $0.00 после скидки или всё уже внесено): платёж на
+    // $0 принять нельзя, поэтому окно вместо полей платежа предлагает закрыть
+    // WO без платежа — кнопка становится «Mark as Paid».
+    function setNothingToPayMode(on) {
+      const modalEl = document.getElementById("paymentModal");
+      if (!modalEl) return;
+      modalEl.dataset.nothingToPay = on ? "1" : "";
+      document.getElementById("paymentFields")?.classList.toggle("d-none", on);
+      document.getElementById("paymentNothingToPay")?.classList.toggle("d-none", !on);
+      const label = on ? "Mark as Paid" : "Record Payment";
+      const title = modalEl.querySelector(".modal-title");
+      if (title) title.textContent = label;
+      const submit = document.getElementById("paymentSubmitBtn");
+      if (submit) submit.textContent = label;
+    }
+
     // paid -> open payment modal
     paidBtn?.addEventListener("click", async function () {
       if (!isCreated || !workOrderId) return;
@@ -5586,6 +5602,8 @@
           paymentDateInput.value = paymentDateInput.defaultValue || paymentDateInput.value || "";
           if (paymentDateInput._flatpickr) { paymentDateInput._flatpickr.setDate(paymentDateInput.value || null, false, "Y-m-d"); }
         }
+
+        setNothingToPayMode(!!data.nothing_to_pay);
 
         // Show modal
         const modal = new bootstrap.Modal(document.getElementById("paymentModal"));
@@ -6635,6 +6653,35 @@
     const paymentSubmitBtn = $("paymentSubmitBtn");
     paymentSubmitBtn?.addEventListener("click", async function () {
       if (!isCreated || !workOrderId) return;
+
+      if (document.getElementById("paymentModal")?.dataset.nothingToPay === "1") {
+        const closeBtn = this;
+        const closeText = closeBtn.textContent;
+        closeBtn.disabled = true;
+        closeBtn.textContent = "Saving...";
+        try {
+          const res = await fetch(`/work_orders/api/work_orders/${encodeURIComponent(workOrderId)}/mark-paid`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: "{}",
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data || !data.ok) {
+            throw new Error((data && (data.message || data.error)) || "Failed to mark the work order as paid.");
+          }
+          bootstrap.Modal.getInstance(document.getElementById("paymentModal"))?.hide();
+          workOrderStatus = "paid";
+          applyStateFromStatus();
+          await loadWorkOrderTimeline();
+          toast("Work order marked as paid.", "success");
+        } catch (e) {
+          toast(e.message || "Failed to mark the work order as paid.", "error");
+        } finally {
+          closeBtn.disabled = false;
+          closeBtn.textContent = closeText;
+        }
+        return;
+      }
 
       const amount = parseFloat(document.getElementById("paymentAmountInput").value || "0");
       const paymentMethod = document.getElementById("paymentMethodInput").value;

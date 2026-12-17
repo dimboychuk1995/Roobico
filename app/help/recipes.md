@@ -74,6 +74,31 @@ this discount the total is $…, but the customer has already paid $…. The
 largest discount that keeps the total at the paid amount is $X." — type
 that $X instead and Save again; the work order becomes Paid.
 
+**The work order total is $0.00 and it will not become Paid.** A payment of
+$0 cannot be recorded, so do not type an amount. Click **Paid** on the work
+order page (or **Pay** in its row of the Work Orders list): when the
+Remaining Balance is $0.00 the dialog says "There is nothing left to pay on
+this work order." and the button reads **Mark as Paid** — click it. The work
+order becomes Paid and locks; no payment is recorded. This is how you close
+a work order with a 100% discount, a job done free of charge, or an invoice
+whose total was lowered to what the customer already paid. If you see the
+ordinary Record Payment fields instead, the balance is not zero — look at
+Remaining Balance in the blue box (a 100% discount does not cover core
+charges, for example).
+
+**Do a job for free (warranty, goodwill).** Create the work order as usual
+so the parts leave stock and the history is kept, then Edit → Discount →
+**%** → `100` → Save: the invoice shows the real prices and a Discount line
+that brings the Total to $0.00. Then click **Paid** → **Mark as Paid** to
+close it. Reports → General Revenue counts the given amount in "Discounts
+given".
+
+**I marked a $0.00 work order as paid by mistake.** Open it and click
+**Unpaid** — it is open again and can be edited. Nothing else needs to be
+undone: closing it that way did not create a payment. (If the work order
+had payments recorded earlier, Unpaid deletes them, as on any paid work
+order — record them again.)
+
 **A regular discount for one customer on every work order.** The Discount
 box is per work order. For a customer who always pays less, set it up once
 instead: a cheaper **Default Labor Rate** and their own **Pricing Scale**

@@ -3,6 +3,7 @@
 {% from "components/unit_recalls.html" import unit_recalls_btn, unit_recalls_modal %}
 {% from "components/annual_inspection.html" import annual_inspection_modal with context %}
 {% from "components/unit_create_modal.html" import unit_create_modal with context %}
+{% from "components/ui.html" import nothing_to_pay_note %}
 {% block page_title %}Work Order Details{% endblock %}
 
 {% block app_content %}
@@ -987,36 +988,39 @@
               <div class="small">Remaining Balance: <strong id="paymentRemainingBalance">—</strong></div>
             </div>
 
-            <div class="mb-3">
-              <label class="form-label">Payment Amount</label>
-              <input type="number" id="paymentAmountInput" class="form-control" inputmode="decimal" placeholder="0.00" step="0.01" min="0">
-              <small class="text-muted" id="paymentAmountHelp"></small>
-            </div>
+            <div id="paymentFields">
+              <div class="mb-3">
+                <label class="form-label">Payment Amount</label>
+                <input type="number" id="paymentAmountInput" class="form-control" inputmode="decimal" placeholder="0.00" step="0.01" min="0">
+                <small class="text-muted" id="paymentAmountHelp"></small>
+              </div>
 
-            <div class="mb-3">
-              <label class="form-label">Payment Method</label>
-              <select id="paymentMethodInput" class="form-select">
-                <option value="cash">Cash</option>
-                <option value="check">Check</option>
-                <option value="credit_card">Credit Card</option>
-                <option value="ach">ACH</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
+              <div class="mb-3">
+                <label class="form-label">Payment Method</label>
+                <select id="paymentMethodInput" class="form-select">
+                  <option value="cash">Cash</option>
+                  <option value="check">Check</option>
+                  <option value="credit_card">Credit Card</option>
+                  <option value="ach">ACH</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
 
-            <div class="mb-3">
-              <label class="form-label">Payment Date</label>
-              <input type="date" id="paymentDateInput" class="form-control" value="{{ today_date_input_value or '' }}">
-            </div>
+              <div class="mb-3">
+                <label class="form-label">Payment Date</label>
+                <input type="date" id="paymentDateInput" class="form-control" value="{{ today_date_input_value or '' }}">
+              </div>
 
-            <div class="mb-3">
-              <label class="form-label">Notes (optional)</label>
-              <textarea id="paymentNotesInput" class="form-control" rows="2" placeholder="e.g., Check #12345, etc."></textarea>
-            </div>
+              <div class="mb-3">
+                <label class="form-label">Notes (optional)</label>
+                <textarea id="paymentNotesInput" class="form-control" rows="2" placeholder="e.g., Check #12345, etc."></textarea>
+              </div>
 
-            <div id="paymentAttBlock">
-              {{ attachments_block(entity_type="work_order_payment", entity_id="", heading="Attachments", compact=true) }}
+              <div id="paymentAttBlock">
+                {{ attachments_block(entity_type="work_order_payment", entity_id="", heading="Attachments", compact=true) }}
+              </div>
             </div>
+            {{ nothing_to_pay_note("paymentNothingToPay") }}
           </div>
 
           <div class="modal-footer">
