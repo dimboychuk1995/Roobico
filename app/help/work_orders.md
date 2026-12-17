@@ -71,8 +71,8 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
   duplicated below — each WO appears once. The group **ignores the date
   filter**: whatever range is selected, everything currently in work is
   always shown, even a WO dated weeks ago (search and the paid-status
-  dropdown still apply). Note the footer totals still follow the selected
-  date range, so an old in-work WO shown on top may not be counted there.
+  dropdown still apply). **The footer totals do not count this group** —
+  see "Footer totals" below.
   **"Save In Progress"** on the WO page (or setting the status to In
   Progress) puts a WO back into this group even if every mechanic had
   already pressed Done: their Done marks are cleared and each mechanic has
@@ -95,9 +95,33 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
   mechanics** — they cannot open or edit it until the manager cancels the
   confirmation ("Cancel confirmation"). Confirming does not change the WO
   status — complete it and collect payment as usual.
-- Footer totals for the current filter: Labor, Parts, Tax, Total, Unpaid.
-  Estimates are excluded from the main tab and its totals — they live on
-  their own tab.
+- **Footer totals** for the current filter: Labor, Parts, Tax, Total,
+  Unpaid (plus Discounts when any were given). They sum every work order
+  of the list **below the "In Work" group** — all pages, not only the one
+  on screen — so the count next to them ("Page 1 of 3 · 47 total") and the
+  totals describe the same work orders.
+  - **Work that is still going on is not counted.** A WO sitting in the
+    "In Work" group on top (taken by mechanics, not marked done yet) is
+    left out of Labor, Parts, Tax, Total and Unpaid: hours and parts are
+    still being added to it, the amount is not final and nothing has been
+    billed yet. So **Unpaid** is what customers owe for finished work, not
+    inflated by jobs still on the floor. Hover the totals to see the
+    reminder "Work orders in the In Work group above are not counted".
+  - **When a WO joins the totals:** the moment it leaves the group — every
+    mechanic on it pressed Done (it moves down with the "Mechanic done"
+    badge, still In Progress), or the office presses the plain **Save** on
+    the WO page (the WO becomes Open), or it gets paid. If "Save In
+    Progress" sends it back into the group, it drops out of the totals
+    again.
+  - With the paid-status filter on **In Progress** the totals therefore
+    show only the In Progress work orders mechanics have already finished
+    ("Mechanic done", waiting for the office); the ones still in work are
+    in the group above, uncounted.
+  - To see the money of the jobs in work, add up the Total column of the
+    group rows, or use Reports → Sales Summary for the period — it counts
+    every work order by its date, in work or not.
+  - Estimates are excluded from the main tab and its totals — they live on
+    their own tab.
 - **Payments** tab — every payment recorded on any WO, with its own search
   and date filter; the totals row at the bottom sums exactly the filtered
   payments. **Estimates** tab — all quotes (WOs saved as estimates); Edit

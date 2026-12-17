@@ -939,6 +939,18 @@ Estimates tabs follow the same filter. Combine it with the other
 filters: This Month + Unpaid + "Groups: Fleet" = what fleet customers
 still owe for this month.
 
+**The totals at the bottom of the Work Orders list do not include a work
+order I can see.** That work order is in the highlighted **In Work** group
+at the top of the table — jobs mechanics have taken and not marked done
+yet. They are left out of Labor / Parts / Tax / Total / Unpaid on purpose:
+the work is still going on, hours and parts are still being added, and
+nothing has been billed. The totals sum the work orders listed below the
+group (all pages), so Unpaid is what customers owe for finished work. A
+job is counted as soon as it leaves the group: every mechanic on it
+presses Done, or you press **Save** on the work order (it becomes Open),
+or it is paid. To know what the jobs in work are worth right now, add up
+the Total column of the group rows.
+
 **Hide a group from the list (e.g. internal jobs on your own trucks).**
 Work Orders (or Customers) → **Groups** → press **"All except"** → tick
 Internal → **Apply**. The button reads "Groups: all but Internal" and

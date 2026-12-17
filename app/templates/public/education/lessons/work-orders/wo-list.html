@@ -47,8 +47,13 @@
 <p>
   Work orders that mechanics have taken but not marked done are grouped at the top under <em>In Work · taken by mechanics, not marked
   done yet</em>. This group <strong>ignores the date filter</strong> — whatever range you pick, everything currently on the shop floor is
-  shown (search and the paid-status dropdown still apply). Each work order appears once. Note the footer totals still follow the
-  selected date range.
+  shown (search and the paid-status dropdown still apply). Each work order appears once.
+</p>
+<p>
+  <strong>The footer totals do not count this group.</strong> Work in the group is still going on — hours and parts are still being
+  added, nothing is billed yet — so Labor, Parts, Tax, Total and Unpaid sum only the work orders listed below it (all pages). A work
+  order joins the totals the moment it leaves the group: every mechanic on it pressed Done, the office saves it with a plain
+  {{ ui("Save") }}, or it gets paid.
 </p>
 
 {% call tip("The list is live") %}

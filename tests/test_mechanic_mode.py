@@ -1139,6 +1139,93 @@ def test_in_work_block_only_taken_not_done(client, mech_seed, mongo):
     _deactivate_wos(mongo, d1["id"], d2["id"])
 
 
+def _list_footer_totals(client, url="/work_orders?date_preset=all_time"):
+    """Полоса тоталов внизу списка WO: (html страницы, {название: сумма})."""
+    import re
+
+    html = client.get(url).get_data(as_text=True)
+    box = re.search(r'<div class="wo-totals-box".*?</div>', html, re.S)
+    assert box, "полоса тоталов не отрисована"
+    amounts = re.findall(r"(Labor|Parts|Tax|Total|Unpaid): <strong>\$([\d.]+)</strong>", box.group(0))
+    return html, {name: float(value) for name, value in amounts}
+
+
+def test_list_totals_skip_the_in_work_group(app, client, mech_seed, mongo):
+    """Тоталы внизу списка не считают группу «In Work»: WO входит в сводку,
+    только когда уходит из группы (механик нажал Done). Мобильный список
+    группу не выделяет — там сводка по всему списку."""
+    from app.blueprints.work_orders.services.listing import IN_WORK_FILTER, get_work_orders_list
+
+    shop_db = mongo[SHOP_A_DB]
+    shop_id = mech_seed["customer"]["shop_id"]
+    customer_id = mech_seed["customer"]["_id"]
+
+    login_mechanic(client)
+    created = _create_wo_as_mechanic(client, mech_seed, description="Totals: still in work")
+    wo_id = ObjectId(created["id"])
+    wo = shop_db.work_orders.find_one({"_id": wo_id})
+    grand = float(wo["totals"]["grand_total"])
+    parts = float(wo["totals"]["parts_total"])
+    assert grand > 0 and parts > 0
+    assert wo["status"] == "in_progress" and not wo.get("mechanic_done")
+
+    try:
+        # Сервис: с выделенной группой сводка меньше ровно на in-work WO,
+        # без неё (мобильный список) — прежняя, по всему списку.
+        in_work_sum = sum(
+            float((d.get("totals") or {}).get("grand_total") or 0)
+            for d in shop_db.work_orders.find(
+                {"shop_id": shop_id, "customer_id": customer_id, "is_active": True, **IN_WORK_FILTER}
+            )
+        )
+        assert in_work_sum >= grand
+        with app.test_request_context("/work_orders"):
+            _rows, pagination, below_group = get_work_orders_list(
+                shop_db, shop_id, 1, 100, customer_id=customer_id, exclude_in_work=True,
+            )
+            rows_all, _pg, whole_list = get_work_orders_list(shop_db, shop_id, 1, 100, customer_id=customer_id)
+        assert created["id"] in {r["id"] for r in rows_all}
+        assert created["id"] not in {r["id"] for r in _rows}
+        for key in ("grand_total", "unpaid_total"):
+            assert whole_list[key] - below_group[key] == pytest.approx(in_work_sum, abs=0.011), key
+        # Сводка и счётчик «N total» описывают одни и те же WO.
+        assert pagination["total"] == len(_rows)
+        assert below_group["grand_total"] == pytest.approx(sum(r["grand_total"] for r in _rows), abs=0.011)
+
+        # Страница менеджера: WO в группе — в тоталах его нет, есть подсказка.
+        login(client)
+        html, before = _list_footer_totals(client)
+        assert "taken by mechanics, not marked done yet" in html
+        assert 'title="Work orders in the In Work group above are not counted"' in html
+
+        # Механик нажал Done — WO ушёл из группы вниз и вошёл в тоталы.
+        login_mechanic(client)
+        labor_id = wo["labors"][0]["labor_id"]
+        resp = _post_json(
+            client,
+            f"/work_orders/api/mechanic/work_orders/{created['id']}",
+            _wo_update_payload(mech_seed, labor_id, "Totals: still in work", {"mechanic_state": "done"}),
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        done = shop_db.work_orders.find_one({"_id": wo_id})
+        assert done["mechanic_done"] is True and done["status"] == "in_progress"
+        grand, parts = float(done["totals"]["grand_total"]), float(done["totals"]["parts_total"])
+
+        login(client)
+        _html, after = _list_footer_totals(client)
+        assert after["Total"] == pytest.approx(before["Total"] + grand, abs=0.011)
+        assert after["Unpaid"] == pytest.approx(before["Unpaid"] + grand, abs=0.011)
+        assert after["Parts"] == pytest.approx(before["Parts"] + parts, abs=0.011)
+
+        # «Save In Progress» вернул WO в группу — из тоталов он снова выпал.
+        shop_db.work_orders.update_one({"_id": wo_id}, {"$set": {"mechanic_done": False}})
+        _html, back = _list_footer_totals(client)
+        assert back["Total"] == pytest.approx(before["Total"], abs=0.011)
+        assert back["Unpaid"] == pytest.approx(before["Unpaid"], abs=0.011)
+    finally:
+        _deactivate_wos(mongo, created["id"])
+
+
 # ── customer_email и mechanic_done в механик-payload ────────────────
 
 

@@ -529,13 +529,14 @@ def _mine(numbers):
 
 
 @pytest.mark.parametrize("query, expected, total", [
+    # total — без WO Bravo ($200): он в группе In Work, а она в тоталы не входит.
     ("", {910001, 910002, 910003, 910004}, None),
-    ("groups={fleet}", {910001, 910002}, "300.00"),
+    ("groups={fleet}", {910001, 910002}, "100.00"),
     ("groups={dealers}", {910003}, "400.00"),
     ("groups=none", {910004}, None),
     ("groups={fleet}&groups_mode=exclude", {910003, 910004}, None),
     ("groups={fleet},{dealers}&groups_mode=exclude", {910004}, None),
-    ("groups=none&groups_mode=exclude", {910001, 910002, 910003}, "700.00"),
+    ("groups=none&groups_mode=exclude", {910001, 910002, 910003}, "500.00"),
     ("groups={fleet},{dealers},none&groups_mode=exclude", set(), None),
 ])
 def test_work_orders_list_group_filter(client, grouped_wos, query, expected, total):
@@ -544,7 +545,7 @@ def test_work_orders_list_group_filter(client, grouped_wos, query, expected, tot
     html = client.get("/work_orders?" + query).get_data(as_text=True)
     assert _mine(_wo_numbers(html)) == expected
     if total:
-        # тоталы под списком считаются по тому же фильтру
+        # тоталы под списком считаются по тому же фильтру (строки ниже группы In Work)
         assert re.search(r"Total: <strong>\$" + re.escape(total) + "</strong>", html)
     # закреплённая группа In Work подчиняется фильтру: WO Bravo виден только с Fleet
     assert ("In Work · taken by mechanics" in html) == (910002 in expected)

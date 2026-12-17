@@ -206,13 +206,14 @@ def get_work_orders_list(
         group_cond=group_cond,
     )
 
-    # Тоталы считаем ДО исключения in-work строк: сводка за период должна
-    # включать и те WO, что вынесены в закреплённую группу сверху (если они
-    # попадают в выбранный диапазон дат; сама группа In Work даты игнорирует).
-    totals_summary = get_work_orders_totals(shop_db, query)
-
     if exclude_in_work:
         query = {"$and": [query, {"$nor": [IN_WORK_FILTER]}]}
+
+    # Тоталы — по тем же WO, что и строки списка (все его страницы). Когда
+    # in-work WO вынесены в закреплённую группу сверху, в сводку они не
+    # входят: работа ещё идёт, суммы в них не окончательные и к оплате не
+    # предъявлены. Где группы нет (мобильный список) — сводка по всему списку.
+    totals_summary = get_work_orders_totals(shop_db, query)
 
     sort_params = get_sort_params(
         request.args,
