@@ -11,10 +11,23 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
 - Filters: search "Search work orders by any field...", paid-status dropdown
   (All / Paid / Unpaid / In Progress), date presets (Today ... All Time,
   Custom Range; default This Month) filtering by the work order date.
+- **Groups filter** — shown once the shop has at least one **customer
+  group** (with no groups the control is not drawn at all). It sits next
+  to the other filters on all three tabs: click **Groups**, choose **"Show
+  only ticked"** or **"Hide ticked"**, tick the groups (**"No group"** =
+  customers that are in no group) and press **Apply**. A work order
+  belongs to the group of its customer, so the table, the "In Work" group
+  on top, the footer totals, the Payments tab and the Estimates tab then
+  show only the work orders of those customers. The button reads what is
+  shown ("Groups: Fleet", "Groups: all but Internal") and is highlighted
+  while a filter is on; **Clear** in the menu or **Reset** removes it. It
+  combines with the search, the paid-status dropdown and the dates.
+  Groups are created and given to customers on the Customers side — see
+  "Customer groups" in the Customers help.
 - Columns: WO #, Customer, Date, Unit, Mileage, Labor, Parts, Tax, Total,
-  Balance, Paid (status badge), Actions (Pay / Download PDF / Edit / Delete).
+  Balance, Paid (status badge), Actions (Pay / PDF / Edit / Delete).
   Each action needs its key: Pay and Bulk Payment — "Manage payments",
-  Download PDF — "Export PDF", Delete — "Delete work orders", Create Work
+  PDF — "Export PDF", Delete — "Delete work orders", Create Work
   Order — "Create work orders". Without "Edit work orders" the button reads
   **Open** and the work order opens read-only: no Edit / Save / Paid /
   Delete, and the parts-order, email and authorization buttons appear only
@@ -22,6 +35,18 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
   Moving a **paid** work order back to Open or In Progress (which removes
   its payment records) always needs "Change work order status", even for
   users who may otherwise save work orders.
+- **PDF button in a row — download without opening anything.** Move the
+  mouse over a row (on a phone or tablet the row buttons are always
+  visible) and click **PDF**: the invoice is saved straight to the
+  computer as WorkOrder-<number>.pdf. The work order is not opened and no
+  PDF tab appears — you stay on the list and can download the next one
+  right away. The **Estimates** tab has the same button (file
+  Estimate-<number>.pdf). It is the very same document the **Download
+  PDF** button on the work order page makes — same layout from Settings →
+  PDF Design, same totals; the only difference is that the button on the
+  work order page opens the PDF in a new browser tab to look at or print,
+  while the list button saves the file. Needs the "Export PDF"
+  permission; if the PDF cannot be made, a message says why.
 - Under the status badge the list also shows mechanic activity: a green
   "● <names>" line — mechanics with a running job timer on this WO right
   now — and a green **"Mechanic done"** badge when the mechanic saved the
@@ -684,6 +709,9 @@ invoices; adjust per-WO amounts if needed and record all at once.
   switches back to Work Order automatically after conversion. If a labor
   has a **Described Issue** filled in, the PDF prints it under the labor
   description as "Reported issue: …" — on both work orders and estimates.
+  The button on the work order page opens the PDF in a new browser tab;
+  to save the file without opening the work order at all, use the **PDF**
+  button in its row of the Work Orders list (see "Work Orders list page").
 - **Email Work Order** — sends the PDF to chosen customer contacts (you can
   add a new contact on the fly and save it to the customer). The email also
   includes a customer portal link.

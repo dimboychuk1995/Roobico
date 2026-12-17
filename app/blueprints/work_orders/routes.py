@@ -33,6 +33,7 @@ from app.blueprints.work_orders.services.inspections import (
     VEHICLE_TYPE_COMPONENT_DEFAULTS,
     annual_inspection_checklist,
 )
+from app.blueprints.customers.services import groups as customer_groups
 from app.blueprints.work_orders.services.listing import (
     _paginate_by_customer,
     get_estimates_list,
@@ -479,6 +480,11 @@ def work_orders_page():
     created_from = date_filters["created_from"]
     created_to_exclusive = date_filters["created_to_exclusive"]
 
+    # Фильтр по группам клиентов (показать только / скрыть). Групп в магазине
+    # нет — group_filter None, и фильтр на странице не рисуется.
+    group_filt, groups, group_filter = customer_groups.load_group_filter(shop_db, shop["_id"], request.args)
+    group_cond = customer_groups.work_orders_condition(shop_db, shop["_id"], group_filt, groups)
+
     page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
     # In-work WO (механик взял, done не нажал) выносятся в выделенную группу
     # сверху таблицы и исключаются из основного списка — без дублей.
@@ -492,6 +498,7 @@ def work_orders_page():
         created_from=created_from,
         created_to_exclusive=created_to_exclusive,
         exclude_in_work=True,
+        group_cond=group_cond,
     )
     # Группа In Work — без фильтра дат: текущая работа цеха видна всегда.
     in_work_orders = get_in_work_orders(
@@ -499,6 +506,7 @@ def work_orders_page():
         shop["_id"],
         q=q,
         paid_status=paid_status,
+        group_cond=group_cond,
     )
 
     return _render_app_page(
@@ -516,6 +524,7 @@ def work_orders_page():
         today_date_input_value=get_active_shop_today_iso(),
         sort_by=(request.args.get("sort_by") or "").strip(),
         sort_dir=(request.args.get("sort_dir") or "").strip(),
+        group_filter=group_filter,
     )
 
 
@@ -537,6 +546,8 @@ def estimates_api():
 
     page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
 
+    group_filt, groups, _group_ctx = customer_groups.load_group_filter(shop_db, shop["_id"], request.args)
+
     estimates, pagination = get_estimates_list(
         shop_db,
         shop["_id"],
@@ -545,6 +556,7 @@ def estimates_api():
         q=q,
         created_from=created_from,
         created_to_exclusive=created_to_exclusive,
+        group_cond=customer_groups.work_orders_condition(shop_db, shop["_id"], group_filt, groups),
     )
 
     return jsonify({
@@ -2119,6 +2131,12 @@ def api_get_all_payments():
     if created_at_filter:
         payments_query = append_and_filter(payments_query, created_at_filter)
 
+    # Фильтр по группам клиентов — тот же, что на вкладке Work Orders.
+    group_filt, groups, _group_ctx = customer_groups.load_group_filter(shop_db, shop_id, request.args)
+    group_cond = customer_groups.payments_condition(shop_db, shop_id, group_filt, groups)
+    if group_cond:
+        payments_query = append_and_filter(payments_query, group_cond)
+
     page, per_page = get_pagination_params(
         request.args, default_per_page=50, max_per_page=200,
         page_key="payments_page", per_page_key="payments_per_page",
@@ -2688,9 +2706,13 @@ def api_download_work_order_pdf(work_order_id):
 
     wo_number = ctx["wo_number"]
     doc_prefix = "Estimate" if ctx.get("is_estimate") else "WorkOrder"
+    # ?download=1 — сохранить файл (кнопка PDF в списке WO); без него PDF
+    # открывается во вкладке браузера (кнопка на странице WO).
+    as_file = (request.args.get("download") or "").strip().lower() in {"1", "true", "yes"}
+    disposition = "attachment" if as_file else "inline"
     resp = make_response(pdf_bytes)
     resp.headers["Content-Type"] = "application/pdf"
-    resp.headers["Content-Disposition"] = f'inline; filename="{doc_prefix}-{wo_number}.pdf"'
+    resp.headers["Content-Disposition"] = f'{disposition}; filename="{doc_prefix}-{wo_number}.pdf"'
     return resp
 
 

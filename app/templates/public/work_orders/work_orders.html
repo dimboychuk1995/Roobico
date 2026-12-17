@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_modal with context %}
-{% from "components/ui.html" import empty_state, wo_status_badge %}
+{% from "components/ui.html" import empty_state, wo_status_badge, group_filter_control %}
 
 {% block page_title %}Work Orders{% endblock %}
 
@@ -75,8 +75,13 @@
         </button>
       {% endif %}
       {% if "work_orders.export_pdf" in user_permissions %}
-      <a class="btn btn-outline-secondary btn-sm me-1" href="{{ url_for('work_orders.api_download_work_order_pdf', work_order_id=w.id) }}" target="_blank" rel="noopener noreferrer" title="Download PDF" aria-label="Download PDF">
-        <i class="bi bi-file-earmark-pdf"></i>
+      {# Скачивание PDF прямо из списка: файл сохраняется, ни WO, ни вкладка
+         с PDF не открываются (work_orders.js, js-download-wo-pdf). #}
+      <a class="btn btn-outline-secondary btn-sm me-1 js-download-wo-pdf"
+         href="{{ url_for('work_orders.api_download_work_order_pdf', work_order_id=w.id, download=1) }}"
+         download="WorkOrder-{{ w.wo_number }}.pdf"
+         title="Download this work order as a PDF file" aria-label="Download PDF">
+        <i class="bi bi-download me-1"></i>PDF
       </a>
       {% endif %}
       <a class="btn btn-outline-primary btn-sm me-1" href="{{ url_for('work_orders.work_order_details_page', work_order_id=w.id) }}" target="_blank" rel="noopener noreferrer">
@@ -92,6 +97,9 @@
 {% endmacro %}
 
 {% block app_content %}
+{# Фильтр по группам клиентов в ссылках пагинации (None — параметр не пишется). #}
+{% set gf_groups = group_filter.param if group_filter and group_filter.active else None %}
+{% set gf_mode = group_filter.mode if group_filter and group_filter.active else None %}
 <div class="page-header">
   <h1 class="page-header__title">Work Orders</h1>
   <ul class="nav page-header__tabs" role="tablist">
@@ -138,6 +146,7 @@
               <option value="in_progress" {% if paid_status == 'in_progress' %}selected{% endif %}>In Progress</option>
             </select>
           </div>
+          {{ group_filter_control(group_filter) }}
           <div class="col-12">
             <div class="row g-2 align-items-center wo-date-row">
               <div class="col-12 col-md-4 col-lg-3">
@@ -231,9 +240,9 @@
               {% if pagination.pages > 1 %}
                 <div class="btn-group btn-group-sm wo-pagination-actions" role="group" aria-label="Work orders pagination">
                   <a class="btn btn-outline-secondary {% if not pagination.has_prev %}disabled{% endif %}"
-                    href="{{ url_for('work_orders.work_orders_page', page=pagination.prev_page, per_page=pagination.per_page, q=q, paid_status=paid_status, date_preset=date_preset, date_from=date_from, date_to=date_to, sort_by=sort_by, sort_dir=sort_dir) }}">Prev</a>
+                    href="{{ url_for('work_orders.work_orders_page', page=pagination.prev_page, per_page=pagination.per_page, q=q, paid_status=paid_status, date_preset=date_preset, date_from=date_from, date_to=date_to, sort_by=sort_by, sort_dir=sort_dir, groups=gf_groups, groups_mode=gf_mode) }}">Prev</a>
                   <a class="btn btn-outline-secondary {% if not pagination.has_next %}disabled{% endif %}"
-                    href="{{ url_for('work_orders.work_orders_page', page=pagination.next_page, per_page=pagination.per_page, q=q, paid_status=paid_status, date_preset=date_preset, date_from=date_from, date_to=date_to, sort_by=sort_by, sort_dir=sort_dir) }}">Next</a>
+                    href="{{ url_for('work_orders.work_orders_page', page=pagination.next_page, per_page=pagination.per_page, q=q, paid_status=paid_status, date_preset=date_preset, date_from=date_from, date_to=date_to, sort_by=sort_by, sort_dir=sort_dir, groups=gf_groups, groups_mode=gf_mode) }}">Next</a>
                 </div>
               {% else %}
                 <div class="wo-pagination-actions"></div>
@@ -241,7 +250,11 @@
             </div>
           {% endif %}
         {% else %}
-          {{ empty_state("No work orders yet", "Create a work order to see it listed here.") }}
+          {% if q or (group_filter and group_filter.active) or (paid_status or 'all') != 'all' %}
+            {{ empty_state("No work orders match these filters", "Change the search, the dates or the group filter — or press Reset.") }}
+          {% else %}
+            {{ empty_state("No work orders yet", "Create a work order to see it listed here.") }}
+          {% endif %}
         {% endif %}
       </div>
     </div>
@@ -257,6 +270,7 @@
           <div class="col-12 col-md-6 col-lg-4">
             <input type="text" name="q" class="form-control form-control-sm" placeholder="Search payments by any field..." value="{{ q or '' }}" />
           </div>
+          {{ group_filter_control(group_filter) }}
           <div class="col-12">
             <div class="row g-2 align-items-center wo-date-row">
               <div class="col-12 col-md-4 col-lg-3">
@@ -301,7 +315,8 @@
   </div>
 
   <!-- Estimates Tab -->
-  <div class="tab-pane" id="content-estimates" role="tabpanel" aria-labelledby="tab-estimates">
+  <div class="tab-pane" id="content-estimates" role="tabpanel" aria-labelledby="tab-estimates"
+       data-can-export-pdf="{{ 1 if 'work_orders.export_pdf' in user_permissions else 0 }}">
     <div class="card">
       <div class="card-body">
         <form method="get" class="row g-2 align-items-center mb-3 wo-filter-form">
@@ -310,6 +325,7 @@
           <div class="col-12 col-md-6 col-lg-4">
             <input type="text" name="q" class="form-control form-control-sm" placeholder="Search estimates by any field..." value="{{ q or '' }}" />
           </div>
+          {{ group_filter_control(group_filter) }}
           <div class="col-12">
             <div class="row g-2 align-items-center wo-date-row">
               <div class="col-12 col-md-4 col-lg-3">

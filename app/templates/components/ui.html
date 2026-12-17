@@ -14,8 +14,10 @@
   Один и тот же фильтр на всех списках сущностей с деактивацией.
   hidden — доп. GET-параметры вида страницы ({"view": "logins"}): уходят
   скрытыми полями и сохраняются кнопкой Reset.
+  group_filter — фильтр по группам клиентов (см. group_filter_control);
+  None — групп в магазине нет, фильтр не рисуется.
 #}
-{% macro search_bar(q, placeholder="Search...", status=None, status_labels=None, status_title=None, hidden=None) %}
+{% macro search_bar(q, placeholder="Search...", status=None, status_labels=None, status_title=None, hidden=None, group_filter=None) %}
 <form method="get" class="row g-2 align-items-center mb-3">
   {% for hidden_name, hidden_value in (hidden or {}).items() %}
   <input type="hidden" name="{{ hidden_name }}" value="{{ hidden_value }}" />
@@ -41,13 +43,82 @@
       </select>
     </div>
   {% endif %}
-  {% if q or (status is not none and status != 'active') %}
+  {{ group_filter_control(group_filter) }}
+  {% if q or (status is not none and status != 'active') or (group_filter and group_filter.active) %}
     <div class="col-auto">
       <a class="btn btn-sm btn-outline-secondary"
          href="{{ url_for(request.endpoint, **dict(request.view_args, **(hidden or {}))) }}">Reset</a>
     </div>
   {% endif %}
 </form>
+{% endmacro %}
+
+{#
+  group_filter_control: фильтр списка по группам клиентов — «показать только
+  выбранные» или «скрыть выбранные», плюс псевдо-группа «No group».
+  gf — контекст из customers/services/groups.filter_context; None (в магазине
+  нет ни одной группы) — ничего не рисуется.
+
+  Ставится внутрь GET-формы фильтров. В запрос уходят два скрытых поля:
+  groups (id через запятую, "none" — без группы) и groups_mode
+  (only | exclude); пока ничего не выбрано, оба disabled и в адрес не
+  попадают. Чекбоксы и селект режима без name — на форму не влияют, пока не
+  нажато Apply (обработчик — в public.js, data-group-filter).
+#}
+{% macro group_filter_control(gf) %}
+{% if gf %}
+  <div class="col-auto">
+    <div class="dropdown" data-group-filter>
+      <input type="hidden" name="groups" value="{{ gf.param }}" {% if not gf.active %}disabled{% endif %} />
+      <input type="hidden" name="groups_mode" value="{{ gf.mode }}" {% if not gf.active %}disabled{% endif %} />
+      <button type="button" class="form-select form-select-sm text-start text-truncate group-filter-toggle{% if gf.active %} is-active{% endif %}"
+              data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+              title="Show only some customer groups, or hide them">{{ gf.label }}</button>
+      <div class="dropdown-menu p-2 shadow-sm dropdown-menu-filter group-filter-menu">
+        <select class="form-select form-select-sm mb-2" data-group-mode aria-label="What to do with the ticked groups">
+          <option value="only" {% if gf.mode != 'exclude' %}selected{% endif %}>Show only ticked</option>
+          <option value="exclude" {% if gf.mode == 'exclude' %}selected{% endif %}>Hide ticked</option>
+        </select>
+        {% for g in gf.groups %}
+        <label class="form-check py-1 mb-0">
+          <input class="form-check-input" type="checkbox" value="{{ g.id }}" data-group-option {% if g.id in gf.selected %}checked{% endif %}>
+          <span class="form-check-label small">{{ g.name }}</span>
+        </label>
+        {% endfor %}
+        <label class="form-check py-1 mb-0">
+          <input class="form-check-input" type="checkbox" value="none" data-group-option {% if gf.include_none %}checked{% endif %}>
+          <span class="form-check-label small text-muted">No group</span>
+        </label>
+        <div class="d-flex gap-2 mt-2">
+          <button type="button" class="btn btn-primary btn-sm flex-fill" data-group-apply>Apply</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm flex-fill" data-group-clear>Clear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endmacro %}
+
+{#
+  customer_group_field: поле «Group» формы клиента (создание и правка).
+  Список — существующие группы, «No group» и «+ New group…»: последняя
+  открывает поле имени (name="new_group_name"), группа создаётся вместе с
+  сохранением клиента. Переключение поля — customers.js
+  (data-customer-group-select).
+#}
+{% macro customer_group_field(groups, selected_id="", uid="customerGroupSelect") %}
+<label class="form-label" for="{{ uid }}">Group</label>
+<select id="{{ uid }}" name="group_id" class="form-select" data-customer-group-select>
+  <option value="">No group</option>
+  {% for g in (groups or []) %}
+  <option value="{{ g.id }}" {% if g.id == selected_id %}selected{% endif %}>{{ g.name }}</option>
+  {% endfor %}
+  <option value="__new__">+ New group…</option>
+</select>
+<input type="text" name="new_group_name" class="form-control mt-2 d-none" maxlength="60"
+       placeholder="New group name, e.g. Fleet" aria-label="New group name" autocomplete="off"
+       data-customer-group-new>
+<div class="form-text">Optional. Groups filter the Customers and Work Orders lists.</div>
 {% endmacro %}
 
 {# Ссылка на внешний сайт (сайт вендора и т. п.): href — нормализованный URL

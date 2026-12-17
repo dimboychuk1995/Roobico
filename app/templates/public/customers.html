@@ -1,5 +1,5 @@
 {% extends "layouts/app_base.html" %}
-{% from "components/ui.html" import search_bar, pagination_controls, empty_state %}
+{% from "components/ui.html" import search_bar, pagination_controls, empty_state, customer_group_field %}
 
 {% block page_title %}Customers{% endblock %}
 
@@ -8,11 +8,19 @@
 <!-- Header -->
 <div class="page-header">
   <h1 class="page-header__title">Customers</h1>
-  {% if "customers.create" in user_permissions %}
+  {% if "customers.create" in user_permissions or "customers.edit" in user_permissions %}
   <div class="page-header__actions">
+    {% if "customers.edit" in user_permissions %}
+    <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#customerGroupsModal"
+            title="Create, rename and delete customer groups">
+      <i class="bi bi-people me-1"></i>Groups
+    </button>
+    {% endif %}
+    {% if "customers.create" in user_permissions %}
     <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#createCustomerModal">
       Add Customer
     </button>
+    {% endif %}
   </div>
   {% endif %}
 </div>
@@ -23,7 +31,8 @@
 
     {{ search_bar(q, placeholder="Search customers by any field...", status=status,
                   status_labels={"active": "Active customers", "inactive": "Inactive customers", "all": "All customers"},
-                  status_title="Inactive customers are hidden from work orders; open one to activate it back") }}
+                  status_title="Inactive customers are hidden from work orders; open one to activate it back",
+                  group_filter=group_filter) }}
 
     {% if customers and customers|length > 0 %}
       <div class="table-responsive">
@@ -57,6 +66,9 @@
                     >
                       {{ c.company_name if c.company_name else "-" }}
                     </a>
+                    {% if c.group_name %}
+                      <span class="badge text-bg-light border fw-normal ms-1" title="Customer group">{{ c.group_name }}</span>
+                    {% endif %}
                   </div>
                   {% if c.address %}
                     <div class="small text-muted">{{ c.address }}</div>
@@ -89,7 +101,11 @@
 
       {{ pagination_controls(pagination, label="Customers pagination") }}
     {% else %}
-      {{ empty_state("No customers yet", "Add your first customer to start creating work orders.") }}
+      {% if q or status != 'active' or (group_filter and group_filter.active) %}
+        {{ empty_state("No customers match these filters", "Change the search, the status or the group filter — or press Reset.") }}
+      {% else %}
+        {{ empty_state("No customers yet", "Add your first customer to start creating work orders.") }}
+      {% endif %}
     {% endif %}
 
   </div>
@@ -115,9 +131,13 @@
           </div>
 
           <div class="row g-3">
-            <div class="col-12">
+            <div class="col-12 col-md-7">
               <label class="form-label">Company Name</label>
               <input type="text" id="customerCompanyName" name="company_name" class="form-control" placeholder="Company name">
+            </div>
+
+            <div class="col-12 col-md-5">
+              {{ customer_group_field(customer_groups, "", "customerCreateGroup") }}
             </div>
 
             <div class="col-12 col-md-6">
@@ -196,6 +216,50 @@
     </div>
   </div>
 </div>
+
+{% if "customers.edit" in user_permissions %}
+<!-- Customer groups: справочник (добавить / переименовать / удалить) -->
+<div class="modal fade" id="customerGroupsModal" tabindex="-1" aria-labelledby="customerGroupsModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="customerGroupsModalLabel">Customer Groups</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="small text-muted mb-3">
+          Sort customers into groups — Fleet, Dealers, Internal — and filter the Customers and Work Orders
+          lists by them. A customer's group is picked in the Add Customer dialog or on the customer's Details tab.
+        </div>
+        <div class="input-group input-group-sm mb-3">
+          <input type="text" class="form-control" id="customerGroupAddInput" maxlength="60"
+                 placeholder="New group name" aria-label="New group name" autocomplete="off">
+          <button type="button" class="btn btn-primary" id="customerGroupAddBtn">Add group</button>
+        </div>
+        <div id="customerGroupsLoading" class="text-muted small">
+          <span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading groups...
+        </div>
+        <div id="customerGroupsEmpty" class="text-muted small d-none">No groups yet. Add the first one above.</div>
+        <div class="table-responsive d-none" id="customerGroupsTableWrap">
+          <table class="table table-sm align-middle mb-0" data-flex-table="off">
+            <thead>
+              <tr>
+                <th>Group</th>
+                <th class="text-end">Customers</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="customerGroupsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <script src="{{ url_for('static', filename='js/customers/customers.js') }}"></script>
 

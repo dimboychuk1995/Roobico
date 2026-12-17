@@ -805,6 +805,12 @@ html[data-theme="dark"] .dropdown-menu {
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 }
 
+/* Включённый фильтр по группам клиентов (кнопка-селект в строке фильтров). */
+html[data-theme="dark"] .group-filter-toggle.is-active {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 html[data-theme="dark"] .dropdown-item {
   color: var(--text);
 }

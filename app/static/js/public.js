@@ -1784,3 +1784,53 @@
 
   window.addEventListener("roobico:content-replaced", initAll);
 })();
+
+// Фильтр списков по группам клиентов (макрос group_filter_control в
+// components/ui.html). Галочки и режим внутри выпадающего меню ничего не
+// отправляют сами — запрос уходит по Apply / Clear: значения переносятся в
+// скрытые поля groups / groups_mode и форма отправляется (её подхватывает
+// живой поиск выше). Обработчик один на документ — подмену контента
+// переживает без перепривязки.
+(function () {
+  "use strict";
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var button = target.closest("[data-group-apply], [data-group-clear]");
+    if (!button) return;
+    var root = button.closest("[data-group-filter]");
+    var form = root ? root.closest("form") : null;
+    if (!root || !form) return;
+
+    var clear = button.hasAttribute("data-group-clear");
+    var tokens = [];
+    var options = root.querySelectorAll("[data-group-option]");
+    for (var i = 0; i < options.length; i += 1) {
+      if (clear) {
+        options[i].checked = false;
+      } else if (options[i].checked) {
+        tokens.push(String(options[i].value));
+      }
+    }
+    var modeSelect = root.querySelector("[data-group-mode]");
+    var groupsInput = root.querySelector('input[name="groups"]');
+    var modeInput = root.querySelector('input[name="groups_mode"]');
+    if (!groupsInput || !modeInput) return;
+
+    groupsInput.value = tokens.join(",");
+    groupsInput.disabled = tokens.length === 0;
+    modeInput.value = modeSelect && modeSelect.value === "exclude" ? "exclude" : "only";
+    modeInput.disabled = tokens.length === 0;
+
+    var toggle = root.querySelector('[data-bs-toggle="dropdown"]');
+    if (toggle && window.bootstrap && window.bootstrap.Dropdown) {
+      window.bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+    }
+    if (typeof form.requestSubmit === "function") {
+      form.requestSubmit();
+    } else {
+      form.submit();
+    }
+  });
+})();

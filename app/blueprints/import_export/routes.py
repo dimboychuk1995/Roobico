@@ -36,6 +36,7 @@ from app.utils.auth import (
     SESSION_USER_ID,
     login_required,
 )
+from app.blueprints.customers.services import groups as customer_groups
 from app.utils.duplicates import (
     _norm as _dup_norm,
     customer_display_name,
@@ -76,6 +77,8 @@ ENTITY_FIELDS = {
         {"key": "email", "label": "Email"},
         {"key": "address", "label": "Address"},
         {"key": "pricing_rule_name", "label": "Pricing Scale Name"},
+        # Группа клиента по имени; группы, которой ещё нет, создаются импортом.
+        {"key": "group_name", "label": "Group"},
     ],
     # Юниты импортируются для ОДНОГО выбранного клиента (customer_id в
     # форме) — колонки «Customer Name» в файле не нужно, она игнорируется.
@@ -810,6 +813,13 @@ def run_import():
                     _err(i, f'customer "{label}" already exists{note}')
                     continue
                 seen_in_file.add(_dup_norm(label))
+                # Группа — только для строки, которая действительно
+                # импортируется: пропущенные строки групп не создают.
+                group_name = _safe_str(mapped_row.get("group_name"))
+                if group_name:
+                    group, _created = customer_groups.get_or_create_group(
+                        shop_db, shop, group_name, user_id=user_id)
+                    doc["group_id"] = group["_id"] if group else None
                 shop_db.customers.insert_one(doc)
                 imported += 1
 
@@ -928,8 +938,9 @@ def _main_contact(doc) -> dict:
 def _export_customers(shop_db, shop_id):
     rule_names = {r["_id"]: r.get("name") or "" for r in
                   shop_db.parts_pricing_rules.find({"shop_id": shop_id}, {"name": 1})}
+    group_names = {g["id"]: g["name"] for g in customer_groups.list_groups(shop_db, shop_id)}
     headers = ["Company Name", "First Name", "Last Name", "Phone", "Email",
-               "Address", "Pricing Scale Name", "Taxable", "Active"]
+               "Address", "Pricing Scale Name", "Group", "Taxable", "Active"]
     rows = []
     for c in shop_db.customers.find({"shop_id": shop_id}).sort("company_name", 1):
         main = _main_contact(c)
@@ -941,6 +952,7 @@ def _export_customers(shop_db, shop_id):
             main.get("email") or c.get("email") or "",
             c.get("address") or "",
             rule_names.get(c.get("pricing_rule_id")) or "",
+            group_names.get(str(c.get("group_id") or "")) or "",
             _yes_no(c.get("taxable", False) or False),
             _yes_no(c.get("is_active")),
         ])

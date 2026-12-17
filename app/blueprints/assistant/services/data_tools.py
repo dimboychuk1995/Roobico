@@ -66,6 +66,7 @@ class DataToolError(ValueError):
 #               db_schema.md в tests/test_assistant_data_tools.py).
 COLLECTIONS: dict[str, dict] = {
     "customers":            {"perm": "customers.view", "costs_perm": None},
+    "customer_groups":      {"perm": "customers.view", "costs_perm": None},
     "units":                {"perm": "customers.view", "costs_perm": None},
     "recall_notifications": {"perm": "customers.view", "costs_perm": None},
     "work_orders":          {"perm": "work_orders.view", "costs_perm": "work_orders.view_costs"},

@@ -6,19 +6,25 @@
 customers by any field..." (company, contact names, phone, email, address).
 Next to the search box is the status filter **Active customers** (default) /
 **Inactive customers** / **All customers** — the same filter exists on
-Vendors, Parts, Users and the customer's Units tab. Columns: Company
-(address underneath), Name (main contact; "Inactive" badge for
-deactivated), Phone, Email, **Current Balance**, Actions → "Open". Rows are
+Vendors, Parts, Users and the customer's Units tab. Once the shop has at
+least one customer group, a **Groups** filter appears right after it (see
+"Customer groups" below). Columns: Company (the customer's group as a
+small grey badge next to the name; address underneath), Name (main
+contact; "Inactive" badge for deactivated), Phone, Email, **Current
+Balance**, Actions → "Open". Rows are
 clickable. The **Current Balance** column (and the balance on the customer
 profile, the Payments and Estimates tabs, totals in the work-order history)
 appear only for users with "View part costs inside WO"; a Senior mechanic
 sees the customer without any amounts, and a paid work order is shown to
 them as "completed". "Add Customer" needs "Create customers", the profile
 Save button "Edit customers", "Portal Link" "Manage customer portal links".
+The **Groups** button in the page header (create / rename / delete
+customer groups) needs "Edit customers".
 
 ## Customer record
 
-- The **Add Customer** dialog has: Company Name, **Default Labor Rate**
+- The **Add Customer** dialog has: Company Name, **Group** (optional —
+  see "Customer groups" below), **Default Labor Rate**
   (the shop default, usually "Standard", is preselected), Taxable, Pricing
   Scale, Override part selling price, Address and the Contacts block. All
   of them can be changed later on the Details tab.
@@ -46,6 +52,79 @@ Save button "Edit customers", "Portal Link" "Manage customer portal links".
   pricing.
 - **Override part selling price** — "Always use the scale, ignore part's
   selling price". Shows an "Override" badge on the summary card.
+
+## Customer groups
+
+A group is a label the shop makes up to sort its customers — "Fleet",
+"Dealers", "Internal", "Walk-in", "Net 30" — so the Customers and Work
+Orders lists can be narrowed to one kind of customer or cleared of another.
+
+- **One group per customer**, or none ("No group"). Groups belong to the
+  location: every shop has its own list of groups.
+- A name is up to 60 characters and unique in the shop regardless of letter
+  case — "Fleet" and "fleet" are the same group.
+- A group only sorts and filters. It does not change prices, tax or the
+  labor rate (special pricing for a customer is the **Pricing Scale**), and
+  the customer never sees it: it is not printed on the PDF, in emails or in
+  the customer portal. Reports are not split by group.
+- The search box does not look for group names — to find the customers of
+  a group use the **Groups** filter, not the search text.
+
+**Giving a customer its group.** The **Group** dropdown is in the **Add
+Customer** dialog and on the customer page → **Details** tab (saving it
+there needs "Edit customers"): pick the group → Save. **"No group"** takes
+the customer out of its group. The current group is shown as a grey badge
+in the customer's summary card and next to the company name in the
+Customers list.
+
+**Where group names are created** — two places, use whichever is closer:
+
+- **Right in the customer form**: Group → **"+ New group…"** → a field
+  "New group name, e.g. Fleet" appears under the dropdown → type the name →
+  save the customer. The group is created together with the customer and
+  is in the dropdown from then on. If a group with that name already
+  exists, the customer simply joins it — no twin is created. Leaving the
+  name empty stops the save with "Enter a name for the new customer
+  group."
+- **Customers → "Groups"** (button in the page header next to Add Customer;
+  needs "Edit customers") → the **Customer Groups** window: type a name →
+  **Add group** (or Enter). The table lists every group with the number of
+  its customers (active and inactive together). Move the mouse over a row
+  for **Rename** (edit the name → Save; customers stay in the group and the
+  new name shows everywhere at once) and **Delete**. A name that is already
+  taken is refused: 'Group "Fleet" already exists.' Closing the window
+  refreshes the page so the list shows the new names.
+
+**Deleting a group** removes only the label: its customers stay in the list
+with all their units and history, they just become "No group" (the
+confirmation says how many customers that is). There is no undo — to bring
+a group back, add it again and put the customers into it one by one.
+
+**Groups filter.** It is on the Customers list and on all three tabs of the
+Work Orders page, and it appears **only when the shop has at least one
+group** — with no groups there is nothing to filter by, so the control is
+not drawn. Click **Groups**, then:
+
+1. In the dropdown at the top choose what to do with the ticked groups:
+   **"Show only ticked"** or **"Hide ticked"**.
+2. Tick one or several groups. **"No group"** at the bottom of the list
+   stands for the customers that are in no group.
+3. Press **Apply**. The list reloads in place, and the button now reads
+   what is shown — "Groups: Fleet", "Groups: Fleet, Dealers +1" or
+   "Groups: all but Internal" — and is highlighted so an active filter is
+   hard to miss.
+
+**Clear** in the same menu (or **Reset** next to the filters) removes the
+filter. It works together with the search box, the status filter and the
+pages of the list. On the Work Orders page a work order belongs to the
+group of its customer, so "Show only ticked: Fleet" leaves the work
+orders, payments and estimates of Fleet customers and the totals count
+only them.
+
+**Import / Export.** The Customers file has a **Group** column: the export
+writes each customer's group name, the import puts a new customer into the
+group named there and creates the group if the shop does not have it yet
+(an empty cell = no group).
 
 ## Customer page tabs
 

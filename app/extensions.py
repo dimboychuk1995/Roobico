@@ -227,6 +227,10 @@ def ensure_shop_collections_indexes(shop_db):
     _safe_create_index(shop_db.customers, [("shop_id", ASCENDING), ("is_active", ASCENDING), ("created_at", DESCENDING)], name="idx_customers_shop_active_created_desc")
     _safe_create_index(shop_db.customers, [("shop_id", ASCENDING), ("name", ASCENDING)], name="idx_customers_shop_name")
     _safe_create_index(shop_db.customers, [("search_terms", ASCENDING)], name="idx_customers_search_terms")
+    # Группы клиентов: фильтр списков идёт по customers.group_id; имя группы
+    # уникально в магазине без учёта регистра (name_key).
+    _safe_create_index(shop_db.customers, [("shop_id", ASCENDING), ("group_id", ASCENDING)], name="idx_customers_shop_group")
+    _safe_create_index(shop_db.customer_groups, [("shop_id", ASCENDING), ("name_key", ASCENDING)], unique=True, name="uniq_customer_groups_shop_name_key")
     _safe_create_index(shop_db.units, [("shop_id", ASCENDING), ("customer_id", ASCENDING), ("is_active", ASCENDING), ("created_at", DESCENDING)], name="idx_units_shop_customer_active_created_desc")
     _safe_create_index(shop_db.units, [("search_terms", ASCENDING)], name="idx_units_search_terms")
 

@@ -123,6 +123,7 @@ def _build_work_orders_query(
     created_to_exclusive=None,
     customer_id: ObjectId | None = None,
     unit_id: ObjectId | None = None,
+    group_cond: dict | None = None,
 ) -> dict:
     # Сметы живут на своей вкладке Estimates — из основного списка и его
     # тоталов исключаются (тот же список статусов, что в bulk_payments).
@@ -172,6 +173,10 @@ def _build_work_orders_query(
     if created_at_filter:
         query = append_and_filter(query, created_at_filter)
 
+    # Фильтр по группам клиентов (customers/services/groups.work_orders_condition).
+    if group_cond:
+        query = append_and_filter(query, group_cond)
+
     return query
 
 
@@ -187,6 +192,7 @@ def get_work_orders_list(
     customer_id: ObjectId | None = None,
     unit_id: ObjectId | None = None,
     exclude_in_work: bool = False,
+    group_cond: dict | None = None,
 ):
     query = _build_work_orders_query(
         shop_db,
@@ -197,6 +203,7 @@ def get_work_orders_list(
         created_to_exclusive=created_to_exclusive,
         customer_id=customer_id,
         unit_id=unit_id,
+        group_cond=group_cond,
     )
 
     # Тоталы считаем ДО исключения in-work строк: сводка за период должна
@@ -241,18 +248,21 @@ def get_in_work_orders(
     shop_id: ObjectId,
     q: str = "",
     paid_status: str = "all",
+    group_cond: dict | None = None,
 ):
     """
     WO, которые механики взяли в работу и ещё не отметили «done» — верхняя
-    выделенная группа списка. Уважает поиск и статус-фильтр, но НЕ фильтр
-    дат: то, что сейчас в работе на полу цеха, видно всегда, даже если WO
-    старше выбранного диапазона. Без пагинации — таких WO единицы.
+    выделенная группа списка. Уважает поиск, статус-фильтр и фильтр по группам
+    клиентов, но НЕ фильтр дат: то, что сейчас в работе на полу цеха, видно
+    всегда, даже если WO старше выбранного диапазона. Без пагинации — таких
+    WO единицы.
     """
     base_query = _build_work_orders_query(
         shop_db,
         shop_id,
         q=q,
         paid_status=paid_status,
+        group_cond=group_cond,
     )
     rows = list(
         shop_db.work_orders.find({"$and": [base_query, IN_WORK_FILTER]})
@@ -485,6 +495,7 @@ def get_estimates_list(
     q: str = "",
     created_from=None,
     created_to_exclusive=None,
+    group_cond: dict | None = None,
 ):
     estimate_statuses = ["estimate", "estimated", "quote", "quoted"]
     query = {"shop_id": shop_id, "status": {"$in": estimate_statuses}, "is_active": True}
@@ -518,6 +529,9 @@ def get_estimates_list(
     created_at_filter = build_preferred_date_range_filter("work_order_date", created_from, created_to_exclusive)
     if created_at_filter:
         query = append_and_filter(query, created_at_filter)
+
+    if group_cond:
+        query = append_and_filter(query, group_cond)
 
     sort_params = get_sort_params(
         request.args,

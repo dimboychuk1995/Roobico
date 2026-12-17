@@ -286,3 +286,232 @@
   // балансы для свежих строк подгружаем заново.
   window.addEventListener("roobico:content-replaced", loadCustomerBalances);
 })();
+
+/* ── Customer groups: поле Group формы клиента и окно-справочник ── */
+(function () {
+  "use strict";
+
+  if (document.body && document.body.dataset.customerGroupsBound === "1") return;
+  if (document.body) document.body.dataset.customerGroupsBound = "1";
+
+  function esc(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function notify(message, kind) {
+    if (window.appAlert) return window.appAlert(message, kind || "info");
+    window.alert(message);
+    return Promise.resolve();
+  }
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  // Поле Group: «+ New group…» открывает поле имени новой группы, она
+  // создаётся вместе с сохранением клиента.
+  document.addEventListener("change", function (event) {
+    var select = event.target && event.target.closest ? event.target.closest("[data-customer-group-select]") : null;
+    if (!select || !select.parentElement) return;
+    var input = select.parentElement.querySelector("[data-customer-group-new]");
+    if (!input) return;
+    var isNew = select.value === "__new__";
+    input.classList.toggle("d-none", !isNew);
+    input.required = isNew;
+    if (isNew) {
+      input.focus();
+    } else {
+      input.value = "";
+    }
+  });
+
+  // ── окно Customer Groups ──
+  // Список рисуется с сервера заново после каждого действия; если что-то
+  // менялось, при закрытии окна страница перечитывается — фильтр, бейджи и
+  // селекты групп на ней устарели.
+  var changed = false;
+  var busy = false;
+
+  async function api(url, payload) {
+    var options = { headers: { "Accept": "application/json" } };
+    if (payload !== undefined) {
+      options.method = "POST";
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(payload);
+    }
+    var res = await fetch(url, options);
+    var data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.error) || ("Request failed (" + res.status + ")"));
+    }
+    return data;
+  }
+
+  function rowHtml(group) {
+    var count = Number(group.customers || 0);
+    return (
+      '<tr data-group-id="' + esc(group.id) + '" data-group-name="' + esc(group.name) + '" data-group-customers="' + count + '">' +
+        '<td class="js-group-name-cell"><span class="fw-semibold">' + esc(group.name) + "</span></td>" +
+        '<td class="text-end">' + count + "</td>" +
+        '<td class="text-end text-nowrap">' +
+          '<button type="button" class="btn btn-outline-primary btn-sm me-1 js-group-rename">Rename</button>' +
+          '<button type="button" class="btn btn-outline-danger btn-sm js-group-delete">Delete</button>' +
+        "</td>" +
+      "</tr>"
+    );
+  }
+
+  function render(groups) {
+    var body = byId("customerGroupsBody");
+    var wrap = byId("customerGroupsTableWrap");
+    var empty = byId("customerGroupsEmpty");
+    var loading = byId("customerGroupsLoading");
+    if (!body || !wrap || !empty) return;
+    if (loading) loading.classList.add("d-none");
+    body.innerHTML = (groups || []).map(rowHtml).join("");
+    wrap.classList.toggle("d-none", !(groups && groups.length));
+    empty.classList.toggle("d-none", !!(groups && groups.length));
+  }
+
+  async function load() {
+    try {
+      var data = await api("/customers/api/groups");
+      render(data.groups || []);
+    } catch (err) {
+      var loading = byId("customerGroupsLoading");
+      if (loading) loading.classList.add("d-none");
+      notify("Could not load customer groups: " + err.message, "error");
+    }
+  }
+
+  async function mutate(url, payload, successMessage) {
+    if (busy) return false;
+    busy = true;
+    try {
+      await api(url, payload);
+      changed = true;
+      await load();
+      if (successMessage) notify(successMessage, "success");
+      return true;
+    } catch (err) {
+      notify(err.message, "error");
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addGroup() {
+    var input = byId("customerGroupAddInput");
+    if (!input) return;
+    var name = String(input.value || "").trim();
+    if (!name) {
+      input.focus();
+      return;
+    }
+    if (await mutate("/customers/api/groups", { name: name }, 'Group "' + name + '" added.')) {
+      input.value = "";
+      input.focus();
+    }
+  }
+
+  function startRename(row) {
+    var cell = row.querySelector(".js-group-name-cell");
+    if (!cell || cell.querySelector("input")) return;
+    cell.innerHTML =
+      '<div class="input-group input-group-sm">' +
+        '<input type="text" class="form-control js-group-rename-input" maxlength="60" aria-label="Group name" value="' +
+          esc(row.getAttribute("data-group-name")) + '">' +
+        '<button type="button" class="btn btn-primary js-group-rename-save">Save</button>' +
+        '<button type="button" class="btn btn-outline-secondary js-group-rename-cancel">Cancel</button>' +
+      "</div>";
+    var input = cell.querySelector("input");
+    input.focus();
+    input.select();
+  }
+
+  async function saveRename(row) {
+    var input = row.querySelector(".js-group-rename-input");
+    if (!input) return;
+    var name = String(input.value || "").trim();
+    if (!name) {
+      input.focus();
+      return;
+    }
+    if (name === row.getAttribute("data-group-name")) {
+      load();
+      return;
+    }
+    await mutate(
+      "/customers/api/groups/" + encodeURIComponent(row.getAttribute("data-group-id")) + "/rename",
+      { name: name },
+      "Group renamed."
+    );
+  }
+
+  async function deleteGroup(row) {
+    var name = row.getAttribute("data-group-name");
+    var count = Number(row.getAttribute("data-group-customers") || 0);
+    var message = count > 0
+      ? count + (count === 1 ? " customer stays" : " customers stay") + " in the list, just without a group."
+      : "No customers are in this group.";
+    var confirmed = typeof window.appConfirm === "function"
+      ? await window.appConfirm(message, { title: 'Delete group "' + name + '"?', confirmText: "Delete" })
+      : window.confirm('Delete group "' + name + '"? ' + message);
+    if (!confirmed) return;
+    await mutate(
+      "/customers/api/groups/" + encodeURIComponent(row.getAttribute("data-group-id")) + "/delete",
+      {},
+      "Group deleted."
+    );
+  }
+
+  document.addEventListener("show.bs.modal", function (event) {
+    if (!event.target || event.target.id !== "customerGroupsModal") return;
+    changed = false;
+    var loading = byId("customerGroupsLoading");
+    if (loading) loading.classList.remove("d-none");
+    load();
+  });
+
+  document.addEventListener("hidden.bs.modal", function (event) {
+    if (!event.target || event.target.id !== "customerGroupsModal") return;
+    if (changed) window.location.reload();
+  });
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || !target.closest || !target.closest("#customerGroupsModal")) return;
+    if (target.closest("#customerGroupAddBtn")) {
+      addGroup();
+      return;
+    }
+    var row = target.closest("tr[data-group-id]");
+    if (!row) return;
+    if (target.closest(".js-group-rename")) startRename(row);
+    else if (target.closest(".js-group-rename-save")) saveRename(row);
+    else if (target.closest(".js-group-rename-cancel")) load();
+    else if (target.closest(".js-group-delete")) deleteGroup(row);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || !event.target || !event.target.closest) return;
+    if (event.target.id === "customerGroupAddInput") {
+      event.preventDefault();
+      addGroup();
+      return;
+    }
+    if (event.target.classList && event.target.classList.contains("js-group-rename-input")) {
+      event.preventDefault();
+      var row = event.target.closest("tr[data-group-id]");
+      if (row) saveRename(row);
+    }
+  });
+})();

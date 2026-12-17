@@ -479,7 +479,13 @@ fields (or "— Skip —") → Import. The result shows imported/skipped counts,
 and every skipped row is listed with the reason.
 
 - Customers: Company Name, First/Last Name, Phone, Email, Address, Pricing
-  Scale Name. Requires at least one labor rate to exist in the shop.
+  Scale Name, Group. Requires at least one labor rate to exist in the
+  shop. **Group** is the name of the customer group: the imported customer
+  is put into the group with that name (letter case does not matter), a
+  group the shop does not have yet is created by the import, an empty
+  cell means no group. Rows that are skipped (duplicates, errors) create
+  no groups. The export writes the same column, so a file from one shop
+  carries its groups into another.
 - Units: pick the customer first in the **"Import units for customer"**
   search box on the Units tab — every row in the file is linked to that
   customer (one file per customer; a Customer Name column in the file is

@@ -7,6 +7,7 @@ from flask import current_app, request, redirect, url_for, flash, session, jsoni
 
 from app.utils import audit_log
 from app.blueprints.customers import customers_bp
+from app.blueprints.customers.services import groups as customer_groups
 from app.blueprints.main.routes import _render_app_page
 from app.extensions import get_master_db, get_mongo_client
 from app.utils.auth import (
@@ -608,6 +609,13 @@ def customers_page():
     if search_filter:
         query = {"$and": [query, search_filter]} if query else search_filter
 
+    # Фильтр по группам клиентов (показать только / скрыть). Групп в магазине
+    # нет — group_filter None, и фильтр на странице не рисуется.
+    group_filt, groups, group_filter = customer_groups.load_group_filter(coll.database, shop["_id"], request.args)
+    group_cond = customer_groups.customers_condition(group_filt, groups)
+    if group_cond:
+        query = {"$and": [query, group_cond]} if query else group_cond
+
     customers, pagination = paginate_find(
         coll,
         query,
@@ -616,8 +624,10 @@ def customers_page():
         per_page,
     )
 
+    group_names = {g["id"]: g["name"] for g in groups}
     for customer in customers:
         _decorate_customer(customer)
+        customer["group_name"] = group_names.get(str(customer.get("group_id") or ""), "")
 
     sort_by = (request.args.get("sort_by") or "").strip()
     sort_dir = (request.args.get("sort_dir") or "").strip()
@@ -644,6 +654,8 @@ def customers_page():
         default_pricing_rule_id=default_pricing_rule_id_str,
         labor_rates=labor_rates,
         default_labor_rate_id=str(default_labor_rate_id or ""),
+        customer_groups=groups,
+        group_filter=group_filter,
     )
 
 
@@ -800,6 +812,10 @@ def customer_details_page(customer_id):
         "pricing_rule_name": selected_pricing_rule_name,
         "override_part_selling_price": bool(customer.get("override_part_selling_price", False)),
     }
+    groups = customer_groups.list_groups(shop_db, shop["_id"])
+    group_names = {g["id"]: g["name"] for g in groups}
+    customer_view["group_id"] = str(customer.get("group_id") or "") if str(customer.get("group_id") or "") in group_names else ""
+    customer_view["group_name"] = group_names.get(customer_view["group_id"], "")
 
     tab_items = []
     tab_pagination = None
@@ -1102,6 +1118,7 @@ def customer_details_page(customer_id):
         date_preset=date_preset,
         labor_rates=labor_rates,
         pricing_scales=pricing_scales,
+        customer_groups=groups,
         sort_by=(request.args.get("sort_by") or "").strip(),
         sort_dir=(request.args.get("sort_dir") or "").strip(),
     )
@@ -1610,6 +1627,15 @@ def customers_create():
         (request.form.get("override_part_selling_price") or "").strip().lower() in {"1", "true", "on", "yes"}
     )
 
+    # Группа — последней из проверок: новая группа создаётся только когда
+    # сам клиент уже прошёл все остальные.
+    group_id, group_err = customer_groups.resolve_group_from_form(
+        coll.database, shop, request.form, user_id=user_oid
+    )
+    if group_err:
+        flash(group_err, "error")
+        return redirect(url_for("customers.customers_page"))
+
     doc = {
         "company_name": company_name or None,
         "contacts": contacts,
@@ -1618,6 +1644,7 @@ def customers_create():
         "default_labor_rate": default_rate_id,
         "pricing_rule_id": pricing_rule_id,
         "override_part_selling_price": override_part_selling_price,
+        "group_id": group_id,
 
         "is_active": True,
 
@@ -1808,12 +1835,127 @@ def customer_details_update(customer_id):
     update_data.update(build_customer_legacy_contact_fields(contacts))
     update_data["search_terms"] = build_customer_search_terms(update_data)
 
+    # Группа меняется только когда форма её прислала: страница, открытая до
+    # появления поля, не должна молча снять группу с клиента.
+    group_change = None
+    if "group_id" in request.form:
+        group_id, group_err = customer_groups.resolve_group_from_form(
+            coll.database, shop, request.form, user_id=user_oid
+        )
+        if group_err:
+            flash(group_err, "error")
+            return redirect(url_for("customers.customer_details_page", customer_id=str(cid), tab="details"))
+        update_data["group_id"] = group_id
+        if (customer.get("group_id") or None) != group_id:
+            group_change = audit_log.change(
+                "group_id",
+                customer_groups.group_name(coll.database, shop["_id"], customer.get("group_id")) or None,
+                customer_groups.group_name(coll.database, shop["_id"], group_id) or None,
+                label="Group",
+            )
+
     coll.update_one({"_id": cid}, {"$set": update_data})
 
+    changes = audit_log.diff_fields(customer, update_data, audit_log.CUSTOMER_FIELDS)
+    if group_change:
+        changes.append(group_change)
     audit_log.log_event("update", "customer", cid, label=audit_log.customer_label(customer),
-                        changes=audit_log.diff_fields(customer, update_data, audit_log.CUSTOMER_FIELDS))
+                        changes=changes)
     flash("Customer updated successfully.", "success")
     return redirect(url_for("customers.customer_details_page", customer_id=str(cid), tab="details"))
+
+
+# ── Группы клиентов: справочник (кнопка Groups на странице Customers) ──
+# Роуты объявлены раньше /customers/api/<customer_id>, но и без этого не
+# пересекаются с ним: "groups" — не ObjectId.
+
+
+def _group_json(group: dict, counts: dict | None = None) -> dict:
+    gid = str(group.get("_id") or group.get("id") or "")
+    return {"id": gid, "name": group.get("name") or "", "customers": int((counts or {}).get(gid, 0))}
+
+
+@customers_bp.get("/customers/api/groups")
+@login_required
+@permission_required("customers.view")
+def customer_groups_api_list():
+    coll, shop, master = _customers_collection()
+    if coll is None or shop is None:
+        return jsonify({"ok": False, "error": "Shop not configured"}), 400
+
+    groups = customer_groups.list_groups(coll.database, shop["_id"])
+    counts = customer_groups.group_customer_counts(coll.database, shop["_id"])
+    return jsonify({"ok": True, "groups": [_group_json(g, counts) for g in groups]})
+
+
+@customers_bp.post("/customers/api/groups")
+@login_required
+@permission_required("customers.edit")
+def customer_groups_api_create():
+    coll, shop, master = _customers_collection()
+    if coll is None or shop is None:
+        return jsonify({"ok": False, "error": "Shop not configured"}), 400
+
+    data = request.get_json(silent=True) or {}
+    name = customer_groups.clean_group_name(data.get("name"))
+    if not name:
+        return jsonify({"ok": False, "error": "Group name is required."}), 400
+
+    group, created = customer_groups.get_or_create_group(
+        coll.database, shop, name, user_id=_oid(session.get(SESSION_USER_ID))
+    )
+    if not created:
+        return jsonify({"ok": False, "error": f'Group "{group.get("name")}" already exists.'}), 409
+
+    audit_log.log_event("create", "customer_group", group.get("_id"), label=group.get("name"))
+    return jsonify({"ok": True, "group": _group_json(group)})
+
+
+@customers_bp.post("/customers/api/groups/<group_id>/rename")
+@login_required
+@permission_required("customers.edit")
+def customer_groups_api_rename(group_id):
+    coll, shop, master = _customers_collection()
+    if coll is None or shop is None:
+        return jsonify({"ok": False, "error": "Shop not configured"}), 400
+
+    before = customer_groups.find_group(coll.database, shop["_id"], group_id)
+    if not before:
+        return jsonify({"ok": False, "error": "Group not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    group, error = customer_groups.rename_group(
+        coll.database, shop["_id"], before["_id"], data.get("name"),
+        user_id=_oid(session.get(SESSION_USER_ID)),
+    )
+    if error:
+        return jsonify({"ok": False, "error": error}), 409 if "already exists" in error else 400
+
+    if before.get("name") != group.get("name"):
+        audit_log.log_event(
+            "update", "customer_group", group["_id"], label=group.get("name"),
+            changes=[audit_log.change("name", before.get("name"), group.get("name"), label="Name")],
+        )
+    return jsonify({"ok": True, "group": _group_json(group)})
+
+
+@customers_bp.post("/customers/api/groups/<group_id>/delete")
+@login_required
+@permission_required("customers.edit")
+def customer_groups_api_delete(group_id):
+    coll, shop, master = _customers_collection()
+    if coll is None or shop is None:
+        return jsonify({"ok": False, "error": "Shop not configured"}), 400
+
+    group, released = customer_groups.delete_group(coll.database, shop["_id"], group_id)
+    if not group:
+        return jsonify({"ok": False, "error": "Group not found."}), 404
+
+    audit_log.log_event(
+        "delete", "customer_group", group["_id"], label=group.get("name"),
+        details={"customers_left_without_group": released},
+    )
+    return jsonify({"ok": True, "customers_released": released})
 
 
 @customers_bp.get("/customers/api/<customer_id>")

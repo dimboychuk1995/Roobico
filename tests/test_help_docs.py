@@ -182,6 +182,16 @@ QUOTED_MESSAGES = (
      "sent. Ask a manager to send it.", "mechanic_mobile.md"),
     ("This work order is locked. Time can't be tracked on it.", "mechanic_mobile.md"),
     ("This page was opened before Roobico was updated", "recipes.md"),
+    # группы клиентов: подписи и отказы, которые цитирует справка
+    ("Enter a name for the new customer group.", "customers.md"),
+    ("New group name, e.g. Fleet", "customers.md"),
+    ("+ New group…", "customers.md"),
+    ("Show only ticked", "customers.md"),
+    ("Hide ticked", "customers.md"),
+    ("Show only ticked", "work_orders.md"),
+    ("Hide ticked", "work_orders.md"),
+    ("Add group", "customers.md"),
+    ("+ New group…", "recipes.md"),
 )
 
 

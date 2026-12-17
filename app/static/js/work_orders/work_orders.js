@@ -231,6 +231,12 @@
       const sortDir = String(params.get("sort_dir") || "").trim();
       if (sortBy) apiParams.set("sort_by", sortBy);
       if (sortDir) apiParams.set("sort_dir", sortDir);
+      // Фильтр по группам клиентов — тот же, что на вкладке Work Orders.
+      const groups = String(params.get("groups") || "").trim();
+      if (groups) {
+        apiParams.set("groups", groups);
+        apiParams.set("groups_mode", String(params.get("groups_mode") || "only").trim());
+      }
       apiParams.set("payments_page", String(_paymentsCurrentPage));
       const endpoint = `/work_orders/api/work_orders/all-payments?${apiParams.toString()}`;
 
@@ -935,6 +941,9 @@
     params.delete("page");
     params.delete("per_page");
 
+    var estimatesPane = document.getElementById("content-estimates");
+    var canExportPdf = !!estimatesPane && estimatesPane.getAttribute("data-can-export-pdf") === "1";
+
     fetch("/work_orders/api/estimates?" + params.toString(), {
       method: "GET",
       headers: { "Accept": "application/json" }
@@ -968,7 +977,14 @@
                 ? '<div class="small fw-normal text-muted text-nowrap">incl. -$' + _money(e.discount_total) + ' discount</div>'
                 : '') +
             '</td>' +
-            '<td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/work_orders/details?work_order_id=' + _esc(e.id) + '" target="_blank" rel="noopener noreferrer">Edit</a></td>';
+            '<td class="text-end text-nowrap">' +
+              (canExportPdf
+                ? '<a class="btn btn-outline-secondary btn-sm me-1 js-download-wo-pdf" href="/work_orders/api/work_orders/' + _esc(e.id) + '/download-pdf?download=1"' +
+                  ' download="Estimate-' + _esc(e.wo_number || "") + '.pdf" title="Download this estimate as a PDF file" aria-label="Download PDF">' +
+                  '<i class="bi bi-download me-1"></i>PDF</a>'
+                : '') +
+              '<a class="btn btn-outline-primary btn-sm" href="/work_orders/details?work_order_id=' + _esc(e.id) + '" target="_blank" rel="noopener noreferrer">Edit</a>' +
+            '</td>';
           tbody.appendChild(tr);
         });
 
@@ -987,6 +1003,66 @@
           emptyEl.classList.remove("d-none");
         }
       });
+  }
+
+  // ---------- PDF прямо из списка ----------
+  // Клик по кнопке PDF в строке сохраняет файл: ни страница WO, ни вкладка с
+  // PDF не открываются. Файл забираем fetch'ем, чтобы показать ошибку
+  // сервера (нет прав, WO удалён, PDF не собрался) сообщением, а не чужой
+  // страницей. Один обработчик на документ — строки списка и смет
+  // перерисовываются. Без JS ссылка работает сама: href + download.
+  function pdfFileName(response, fallback) {
+    var header = response.headers.get("Content-Disposition") || "";
+    var match = /filename="?([^";]+)"?/i.exec(header);
+    return (match && match[1]) || fallback || "WorkOrder.pdf";
+  }
+
+  async function downloadWorkOrderPdf(link) {
+    if (link.dataset.busy === "1") return;
+    link.dataset.busy = "1";
+    link.classList.add("disabled");
+    var icon = link.querySelector("i");
+    var iconClass = icon ? icon.className : "";
+    if (icon) icon.className = "spinner-border spinner-border-sm me-1";
+    try {
+      var response = await fetch(link.getAttribute("href"), { headers: { "Accept": "application/pdf" } });
+      if (!response.ok) {
+        var message = "Could not download the PDF (" + response.status + ").";
+        try {
+          var data = await response.json();
+          if (data && data.error === "forbidden") message = "You do not have permission to download this PDF.";
+          else if (data && data.error) message = String(data.error);
+        } catch (parseError) { /* ответ не JSON — остаётся общий текст */ }
+        throw new Error(message);
+      }
+      var blob = await response.blob();
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = pdfFileName(response, link.getAttribute("download"));
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (err) {
+      var text = err.message || "Could not download the PDF.";
+      if (window.appAlert) window.appAlert(text, "error");
+      else window.alert(text);
+    } finally {
+      if (icon) icon.className = iconClass;
+      link.classList.remove("disabled");
+      delete link.dataset.busy;
+    }
+  }
+
+  if (!document.body.dataset.woPdfDownloadBound) {
+    document.body.dataset.woPdfDownloadBound = "1";
+    document.addEventListener("click", function (event) {
+      var link = event.target && event.target.closest ? event.target.closest(".js-download-wo-pdf") : null;
+      if (!link) return;
+      event.preventDefault();
+      downloadWorkOrderPdf(link);
+    });
   }
 
   function bindEstimatesTab() {

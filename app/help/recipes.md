@@ -760,6 +760,16 @@ live status board for that job — no manual refreshing.
 **Send the invoice.** WO → "Email Work Order" (PDF attached; you can add a
 new contact on the fly). Look of the PDF: Settings → PDF Design.
 
+**Download a work order PDF without opening it.** Work Orders → move the
+mouse over the row → **PDF**. The file WorkOrder-<number>.pdf is saved to
+the computer; the work order is not opened and no PDF tab appears, so
+several invoices can be saved one after another — click **PDF** on each
+row. For a quote do the same on the **Estimates** tab (file
+Estimate-<number>.pdf). No PDF button in the rows? Your role lacks the
+"Export PDF" permission. To look at the PDF on screen instead of saving
+it, open the work order and press **Download PDF** there — that one opens
+in a new browser tab.
+
 **Invoice shows a smaller Labor (or Parts) than the work-order page.** Not
 a bug — the two views group the same money differently. The work-order page
 is the internal view: its "Labor total" includes shop supply and its "Parts
@@ -849,6 +859,48 @@ Duplicates (same name / part number / VIN-per-customer as an existing
 record, or a repeat inside the file) are skipped and reported with reasons,
 so re-running a file will not create copies. Customers need at least one
 labor rate to exist.
+
+**Sort customers into groups (Fleet / Dealers / Internal…).** Customers →
+**Groups** (top right) → type the name → **Add group**; repeat for each
+group. Then open a customer → **Details** tab → **Group** → pick it →
+Save. Shortcut without the Groups window: in the Add Customer dialog or
+on the Details tab choose Group → **"+ New group…"**, type the name and
+save — the group is created together with the customer. One customer is
+in one group at a time.
+
+**See only one group's work orders (e.g. only Fleet).** Work Orders →
+**Groups** → "Show only ticked" → tick Fleet → **Apply**. The table and
+the totals at the bottom now count only Fleet customers; the Payments and
+Estimates tabs follow the same filter. Combine it with the other
+filters: This Month + Unpaid + "Groups: Fleet" = what fleet customers
+still owe for this month.
+
+**Hide a group from the list (e.g. internal jobs on your own trucks).**
+Work Orders (or Customers) → **Groups** → "Hide ticked" → tick Internal →
+**Apply**. The button reads "Groups: all but Internal" and everything
+else stays. **Clear** in the same menu or **Reset** brings the full list
+back.
+
+**Find customers that are in no group yet.** Customers → **Groups** →
+"Show only ticked" → tick **"No group"** → **Apply**. Open each one →
+Details → Group → Save.
+
+**I don't see the Groups filter.** The shop has no customer groups yet —
+the filter appears on the Customers and Work Orders pages as soon as the
+first group exists. Create one: Customers → **Groups** → Add group (the
+button needs the "Edit customers" permission), or "+ New group…" in a
+customer form.
+
+**Rename or delete a customer group.** Customers → **Groups** → move the
+mouse over the row → **Rename** (type the new name → Save) or **Delete**.
+Deleting removes only the label: the customers and their history stay,
+they just become "No group".
+
+**Put customers into groups while importing them.** Import / Export →
+Customers → add a **Group** column to the file and map it to "Group".
+Missing groups are created by the import. Customers that already exist
+are skipped as duplicates, so for them set the group on the customer
+page.
 
 **Add a unit to a customer.** Customers → open the customer → **Units**
 tab → **Add Unit** → type the VIN (17 characters auto-fill Year, Make,

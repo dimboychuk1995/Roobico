@@ -13,7 +13,7 @@ parts_pricing_rules, stocktakes. These collections have NO `is_active` field —
 never put it in their filters, a filter on a missing field matches nothing and
 the answer becomes a false "0": calendar_events, wo_time_logs,
 inventory_movements, part_location_stock, recall_notifications,
-stocktake_items. In general, filter only by fields this schema lists for the
+stocktake_items, customer_groups. In general, filter only by fields this schema lists for the
 collection; if a filtered query unexpectedly returns nothing, re-run it with
 fewer conditions before telling the user there is nothing.
 
@@ -67,6 +67,19 @@ combined save: user id, device session, UTC time, that client_key).
 (legacy mirror fields `first_name/last_name/phone/email` also exist), `address`,
 `taxable: bool`, `default_labor_rate` → labor_rates, `pricing_rule_id` →
 parts_pricing_rules, `override_part_selling_price: bool`.
+`group_id` → customer_groups: the customer's group (one group per customer);
+missing or null = the customer is in no group. The group NAME is not stored
+on the customer — read customer_groups to turn a name into an id (and back).
+
+### customer_groups
+Names of customer groups ("Fleet", "Dealers", "Internal" ...) the shop made
+to sort its customers: `name` (as typed, unique in the shop ignoring letter
+case), `name_key` (lowercased name, used only for the uniqueness check).
+Members of a group = customers with `group_id` equal to the group `_id`.
+A work order has no group field of its own: "work orders of group X" = find
+the group here, then the customers with that `group_id`, then work_orders
+with `customer_id` in those customers. A deleted group is removed from this
+collection and its customers go back to no group. No `is_active` field.
 
 ### units
 Customer vehicles/equipment. `customer_id` → customers, `vin`, `unit_number`,

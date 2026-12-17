@@ -77,6 +77,7 @@ ENTITY_TYPES: dict[str, str] = {
     "time_log": "Mechanic timer",
     "inspection": "Annual inspection",
     "customer": "Customer",
+    "customer_group": "Customer group",
     "unit": "Unit",
     "vendor": "Vendor",
     "part": "Part",
@@ -284,6 +285,8 @@ def entity_url(entity_type: str, entity_id, details: dict | None = None) -> str:
         return f"/work_orders/details?work_order_id={eid}"
     if entity_type == "customer":
         return f"/customers/{eid}"
+    if entity_type == "customer_group":
+        return "/customers"
     if entity_type == "unit" and details.get("customer_id"):
         return f"/customers/{details['customer_id']}/units/{eid}"
     if entity_type == "parts_order":
