@@ -359,6 +359,9 @@
     clearTimeout(debounceTimer);
     var q = input.value.trim();
     if (q.length < 2) {
+      // Запрос в полёте больше не нужен: его ответ открыл бы список
+      // результатов под уже очищенным полем.
+      if (controller) { controller.abort(); controller = null; }
       resultsBox.classList.add("d-none");
       resultsBox.innerHTML = "";
       return;

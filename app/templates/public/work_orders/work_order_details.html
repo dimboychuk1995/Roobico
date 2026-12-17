@@ -202,7 +202,7 @@
     <script type="application/json" id="workOrderCreatedData">{{ {"created": work_order_created, "id": created_work_order_id, "status": work_order_status, "mechanic_done": mechanic_done, "updated_at": wo_updated_at, "view_id": edit_view_id, "labors_rev": labors_rev}|tojson }}</script>
     <script type="application/json" id="workOrderAuthorizationsData">{{ (initial_authorizations or [])|tojson }}</script>
     <script type="application/json" id="woTimeSummary">{{ (time_summary or {})|tojson }}</script>
-    <script type="application/json" id="woPermissionsData">{{ {"manage_email_contacts": "work_orders.manage_email_contacts" in user_permissions, "edit_time_logs": "work_orders.edit_time_logs" in user_permissions, "edit": "work_orders.edit" in user_permissions, "create": "work_orders.create" in user_permissions, "change_status": "work_orders.change_status" in user_permissions, "delete": "work_orders.delete" in user_permissions, "manage_payments": "work_orders.manage_payments" in user_permissions, "send_to_customer": "work_orders.send_to_customer" in user_permissions, "export_pdf": "work_orders.export_pdf" in user_permissions}|tojson }}</script>
+    <script type="application/json" id="woPermissionsData">{{ {"manage_email_contacts": "work_orders.manage_email_contacts" in user_permissions, "edit_time_logs": "work_orders.edit_time_logs" in user_permissions, "edit": "work_orders.edit" in user_permissions, "create": "work_orders.create" in user_permissions, "change_status": "work_orders.change_status" in user_permissions, "delete": "work_orders.delete" in user_permissions, "manage_payments": "work_orders.manage_payments" in user_permissions, "send_to_customer": "work_orders.send_to_customer" in user_permissions, "export_pdf": "work_orders.export_pdf" in user_permissions, "apply_discount": "work_orders.apply_discount" in user_permissions}|tojson }}</script>
 
 
 
@@ -270,6 +270,25 @@
                 <input class="form-check-input" type="checkbox" id="woTaxableToggle">
                 <label class="form-check-label small" for="woTaxableToggle">Taxable</label>
               </div>
+            </div>
+            {# Скидка на весь WO. Поля ввода — только с правом work_orders.apply_discount;
+               без права чип показывается, когда скидка уже стоит (решает JS). #}
+            {% set can_discount = "work_orders.apply_discount" in user_permissions %}
+            <div class="wo-totals-chip wo-discount-chip{% if not can_discount %} d-none{% endif %}" id="discountChip">
+              <div><span id="discountLabel">Discount</span>: <strong id="discountGrandTotalDisplay">—</strong></div>
+              {% if can_discount %}
+              <div class="wo-discount-entry">
+                <select id="discountTypeSelect" class="form-select form-select-sm" aria-label="Discount type"
+                        title="Discount in dollars or as a percent">
+                  <option value="amount">$</option>
+                  <option value="percent">%</option>
+                </select>
+                <input type="number" step="0.01" min="0" id="discountValueInput"
+                       class="form-control form-control-sm text-end" placeholder="0.00"
+                       aria-label="Discount" autocomplete="off"
+                       title="Leave empty for no discount">
+              </div>
+              {% endif %}
             </div>
             <div class="wo-totals-chip wo-grand-total">Grand total: <strong id="grandTotalDisplay" class="ms-1">—</strong></div>
           </div>

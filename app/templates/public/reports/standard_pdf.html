@@ -102,6 +102,9 @@
             <th class="text-end">Parts</th>
             <th class="text-end">Parts Cost</th>
             <th class="text-end">Tax</th>
+            {% if 'discount_total' in report_data.summary %}
+            <th class="text-end">Discount</th>
+            {% endif %}
             <th class="text-end">Hours</th>
             <th class="text-end">Revenue</th>
           </tr>
@@ -176,6 +179,9 @@
               <td class="text-end">${{ "%.2f"|format(row.parts_total or 0) }}</td>
               <td class="text-end">${{ "%.2f"|format(row.parts_cost_total or 0) }}</td>
               <td class="text-end">${{ "%.2f"|format(row.sales_tax_total or 0) }}</td>
+              {% if 'discount_total' in report_data.summary %}
+              <td class="text-end">-${{ "%.2f"|format(row.discount_total or 0) }}</td>
+              {% endif %}
               <td class="text-end">{{ "%.2f"|format(row.invoiced_hours or 0) }} hrs</td>
               <td class="text-end">${{ "%.2f"|format(row.grand_total or 0) }}</td>
             </tr>

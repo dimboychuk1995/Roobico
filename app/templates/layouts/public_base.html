@@ -55,7 +55,12 @@
   {% block extra_styles %}{% endblock %}
 
 </head>
-<body class="public-shell" data-app-timezone="{{ app_timezone or 'UTC' }}">
+{# data-page-scripts: у страницы есть свои скрипты в блоке extra_scripts, то есть
+   ВНЕ .app-main-col. Мягкая навигация (public.js) подменяет только
+   .app-main-col и такие скрипты не выполнит, поэтому страницу с этим флагом
+   она открывает обычной загрузкой. Скрипты, которые должны переживать мягкую
+   подмену, кладите внутрь app_content. #}
+<body class="public-shell" data-app-timezone="{{ app_timezone or 'UTC' }}"{% if self.extra_scripts()|trim %} data-page-scripts="1"{% endif %}>
   <main>
     {% block content %}{% endblock %}
   </main>

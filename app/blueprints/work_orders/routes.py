@@ -76,6 +76,7 @@ from app.blueprints.work_orders.services.bulk_payments import (
 )
 from app.blueprints.work_orders.services.totals import (
     _apply_sales_tax_to_totals,
+    carry_discount,
     _calc_misc_total_from_parts,
     _get_shop_sales_tax_context,
     _is_customer_taxable,
@@ -947,6 +948,10 @@ def create_work_order():
         is_taxable_override = _is_customer_taxable(shop_db, customer_id)
 
     totals = align_totals_with_labors(normalize_totals_payload(totals), labors)
+    if not has_permission("work_orders.apply_discount"):
+        # Скидку даёт только тот, у кого есть право: из формы без права она
+        # не принимается (новый WO создаётся без скидки).
+        totals = carry_discount(totals, None)
     shop_tax = _get_shop_sales_tax_context(shop, shop_db)
     totals = _apply_sales_tax_to_totals(
         totals,
@@ -1708,6 +1713,7 @@ def api_work_order_update(work_order_id):
         sid=edit_session_id(),
         request_started_at=request_started_at,
         initial_wo=wo,
+        can_discount=has_permission("work_orders.apply_discount"),
     )
     return jsonify(payload), code
 

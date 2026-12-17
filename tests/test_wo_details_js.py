@@ -240,8 +240,10 @@ def test_save_shows_notes_reloads_with_summary_and_guards_in_flight_edits():
     body = _squash(_save_fn(_src()))
     assert "const editedDuringSave = saveFormSnapshot(serializeBlocks(blocksContainer), " \
            "serializeTotals(blocksContainer)) !== sentForm;" in body
+    # paidBySave: скидка закрыла остаток WO с платежами — сервер вернул paid.
+    assert 'const paidBySave = workOrderStatus === "paid";' in body
     assert "afterSaveAction({ merged: summary.merged, editedDuringSave, " \
-           "reloadAfter: !!(reloadIf && reloadIf(workOrderStatus)), })" in body
+           "reloadAfter: paidBySave || !!(reloadIf && reloadIf(workOrderStatus)), })" in body
     assert 'if (action === "reload") { ' in body and "stashMergeSummary(summary); pageReloading = true; liveReload();" in body
     assert "showMergeSummary({ ...summary, pending: true });" in body
     # итог на месте: без старого условия «только при warnings»

@@ -448,6 +448,7 @@ PARTS_ORDER_FIELDS = {
 WO_FIELDS = {
     "status": "Status", "customer_id": "Customer", "unit_id": "Unit", "work_order_date": "Work order date",
     "totals.grand_total": "Grand total", "totals.labor_total": "Labor total", "totals.parts_total": "Parts total",
+    "totals.discount_total": "Discount",
     "mechanic_done": "Mechanic done", "manager_confirmed": "Manager confirmed",
 }
 

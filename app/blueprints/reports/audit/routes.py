@@ -349,7 +349,8 @@ def _wo_totals(wo: dict):
       - labor_total = labor + shop_supply
       - parts_total = parts + cores + misc (full stored parts_total)
       - sales_tax_total
-      - grand_total = labor_total + parts_total + sales_tax_total
+      - discount_total = скидка на весь WO (до налога; 0, если её нет)
+      - grand_total = labor_total + parts_total - discount_total + sales_tax_total
     """
     totals = wo.get("totals") if isinstance(wo.get("totals"), dict) else {}
     labor = totals.get("labor_total") if totals.get("labor_total") is not None else wo.get("labor_total")
@@ -367,6 +368,7 @@ def _wo_totals(wo: dict):
         "core_total": _round2(core),
         "misc_charges_total": _round2(misc),
         "sales_tax_total": _round2(tax),
+        "discount_total": _round2(totals.get("discount_total") or 0),
         "grand_total": _round2(grand),
     }
 
@@ -500,6 +502,7 @@ def _report_sales_summary(shop_db, shop_id, date_ctx, include_customer_ids, excl
             "labor_total": _totals_fallback_expr("labor_total"),
             "parts_total": _totals_fallback_expr("parts_total"),
             "sales_tax_total": _totals_fallback_expr("sales_tax_total"),
+            "discount_total": _round2_expr(_num_expr("$totals.discount_total")),
             "grand_total": _totals_fallback_expr("grand_total"),
             "parts_cost": _parts_cost_expr(),
             "invoiced_hours": _invoiced_hours_expr(rates_map),
@@ -514,6 +517,7 @@ def _report_sales_summary(shop_db, shop_id, date_ctx, include_customer_ids, excl
                     "parts_total": {"$sum": "$parts_total"},
                     "parts_cost_total": {"$sum": "$parts_cost"},
                     "sales_tax_total": {"$sum": "$sales_tax_total"},
+                    "discount_total": {"$sum": "$discount_total"},
                     "grand_total": {"$sum": "$grand_total"},
                     "invoiced_hours": {"$sum": "$invoiced_hours"},
                 }},
@@ -543,6 +547,7 @@ def _report_sales_summary(shop_db, shop_id, date_ctx, include_customer_ids, excl
             "parts_total": _round2(g.get("parts_total")),
             "parts_cost_total": _round2(g.get("parts_cost_total")),
             "sales_tax_total": _round2(g.get("sales_tax_total")),
+            "discount_total": _round2(g.get("discount_total")),
             "grand_total": _round2(g.get("grand_total")),
             "invoiced_hours": _round2(g.get("invoiced_hours")),
         })
@@ -566,6 +571,12 @@ def _report_sales_summary(shop_db, shop_id, date_ctx, include_customer_ids, excl
     total_parts_cost = _round2(sum(float(r.get("parts_cost_total") or 0) for r in rows))
     total_tax = _round2(sum(float(r.get("sales_tax_total") or 0) for r in rows))
     total_invoiced_hours = _round2(sum(float(r.get("invoiced_hours") or 0) for r in rows))
+    # Скидки: Labor + Parts + Tax - Discount = Revenue. Колонка и карточка
+    # есть, только когда за период скидки давали, — иначе отчёт как раньше.
+    total_discount = _round2(sum(float(r.get("discount_total") or 0) for r in rows))
+    if total_discount <= 0:
+        for r in rows:
+            r.pop("discount_total", None)
 
     labels = _fill_bucket_gaps(time_buckets, chart_bucket)
     chart_data = {
@@ -577,18 +588,22 @@ def _report_sales_summary(shop_db, shop_id, date_ctx, include_customer_ids, excl
         ],
     }
 
+    summary = {
+        "orders_count": total_orders,
+        "revenue_total": total_revenue,
+        "avg_ticket": _round2(total_revenue / total_orders) if total_orders else 0.0,
+        "labor_total": total_labor,
+        "parts_total": total_parts,
+        "parts_cost_total": total_parts_cost,
+        "sales_tax_total": total_tax,
+        "invoiced_hours": total_invoiced_hours,
+    }
+    if total_discount > 0:
+        summary["discount_total"] = total_discount
+
     return {
         "title": "Sales Summary",
-        "summary": {
-            "orders_count": total_orders,
-            "revenue_total": total_revenue,
-            "avg_ticket": _round2(total_revenue / total_orders) if total_orders else 0.0,
-            "labor_total": total_labor,
-            "parts_total": total_parts,
-            "parts_cost_total": total_parts_cost,
-            "sales_tax_total": total_tax,
-            "invoiced_hours": total_invoiced_hours,
-        },
+        "summary": summary,
         "rows": rows,
         "chart_data": chart_data,
     }
@@ -1220,6 +1235,7 @@ def _report_general_revenue(shop_db, shop_id, date_ctx, include_customer_ids=Non
     sales_core_charges = 0.0
     sales_misc = 0.0
     sales_tax = 0.0
+    sales_discount = 0.0
     sales_revenue = 0.0
     invoiced_hours = 0.0
     mechanics: dict[str, dict] = {}
@@ -1245,6 +1261,7 @@ def _report_general_revenue(shop_db, shop_id, date_ctx, include_customer_ids=Non
         sales_core_charges += core_total
         sales_misc += t["misc_charges_total"]
         sales_tax += t["sales_tax_total"]
+        sales_discount += t["discount_total"]
         sales_revenue += t["grand_total"]
 
         if bk:
@@ -1307,6 +1324,7 @@ def _report_general_revenue(shop_db, shop_id, date_ctx, include_customer_ids=Non
     sales_core_charges = _round2(sales_core_charges)
     sales_misc = _round2(sales_misc)
     sales_tax = _round2(sales_tax)
+    sales_discount = _round2(sales_discount)
     sales_revenue = _round2(sales_revenue)
     invoiced_hours = _round2(invoiced_hours)
 
@@ -1476,8 +1494,15 @@ def _report_general_revenue(shop_db, shop_id, date_ctx, include_customer_ids=Non
              "Other Work Order charges: shop supplies, fees, etc."),
         _row("Sales tax collected", sales_tax, "in",
              "Tax collected from customers (passed on to the state)."),
+        # Строка есть, только когда скидки за период давали: суммы выше — до
+        # скидки, Total Revenue — уже после неё.
+        *([_row("Discounts given", sales_discount, "out",
+                "Discounts taken off Work Orders (before tax). Already subtracted from Total Revenue.")]
+          if sales_discount > 0 else []),
         _row("Total Revenue", sales_revenue, "result",
-             "Labor + parts + cores + misc + tax = everything billed in this period.",
+             ("Labor + parts + cores + misc + tax - discounts = everything billed in this period."
+              if sales_discount > 0 else
+              "Labor + parts + cores + misc + tax = everything billed in this period."),
              emphasis=True),
         _section(
             "Money Out — Parts Orders (vendor purchases)",

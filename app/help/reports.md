@@ -45,7 +45,10 @@ all).
 
 - **Sales Summary** — billed totals per customer: Orders, Labor, Parts,
   Parts Cost, Tax, Hours, Revenue. WOs without a customer are excluded.
-  Summary adds avg ticket and invoiced hours.
+  Summary adds avg ticket and invoiced hours. When work orders of the
+  period have discounts, a **Discount** column (and a "Discount total"
+  card) appears: Labor and Parts are before the discount, Revenue is after
+  it, so Labor + Parts + Tax − Discount = Revenue.
 - **Payments Summary** — money received per customer: payment count, amount,
   average payment. Dated by payment date.
 - **Customer Balances** — Billed / Paid / Outstanding per customer
@@ -90,7 +93,10 @@ Parts Orders, Money Out — Payroll (salaries × weeks + uAttend hourly, per
 employee), two Bottom Line calculations (Cash view and Job view) and
 Mechanic Hours.
 
-Notes: Total Revenue includes collected sales tax. If a customer filter is
+Notes: Total Revenue includes collected sales tax and is already after
+work-order discounts: when the period has discounts, a **"Discounts
+given"** row is listed right above Total Revenue (labor, parts, cores, misc
+and tax above it are before the discount). If a customer filter is
 applied, payroll and parts orders are counted as $0 (they can't be tied to
 specific customers) — a banner explains this. If payroll isn't configured,
 salaries count as $0. The Mechanic Hours rows use each mechanic's current

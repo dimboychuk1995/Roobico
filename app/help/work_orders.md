@@ -296,6 +296,18 @@ your screen.
   emails, in the customer portal and on authorization pages the **Labor**
   line is labor only and **Shop Supplies** is listed once as its own line
   right before the Total (details in "Tax and totals" below).
+- **Discount** — one discount for the whole work order (or estimate), in the
+  **Discount** box of Order Totals, right before Grand total. Choose **$**
+  (a fixed amount) or **%** (a percent) and type the value. Leave the field
+  empty for no discount — then nothing changes anywhere. The box shows how
+  many dollars come off ("Discount: −$50.00", or "Discount (10%): −$89.34"
+  for a percent), and Sales tax and Grand total recalculate while you type.
+  The discount is saved with the work order (Create / Save); to remove it,
+  clear the field and Save. Only users with the permission **"Give
+  discounts on work orders & estimates"** get the input. Everyone else sees
+  the box only when a discount is already set — read-only — and cannot
+  change it. The rules (what is discounted, tax, payments, where the
+  customer sees it) are in "Tax and totals" below.
 - Block menu (⋮): **"Add Preset"**, **"Describe Issue"** (AI polishes/
   translates the issue text into professional English for the customer),
   **"Send for Authorization"** (this labor only). Saving a Describe Issue
@@ -543,8 +555,57 @@ A price you edit by hand is never overwritten.
   taxed**. Rate comes from the shop ZIP (or the custom rate in Settings →
   Parts Settings); the rate is locked into the WO at save time.
 - Grand total = Labor total (labor + shop supply) + Parts total (parts +
-  cores + misc) + sales tax — this is how the work-order page groups the
-  amounts.
+  cores + misc) − Discount + sales tax — this is how the work-order page
+  groups the amounts. Without a discount it is simply Labor total + Parts
+  total + sales tax.
+- **Discount.** One per work order or estimate, entered in Order Totals as
+  dollars or percent (permission "Give discounts on work orders &
+  estimates", Work Orders group in Roles & Permissions).
+  - **What is discounted:** labor, shop supply, parts and misc charges.
+    **Core charges are not discounted** — a core charge is a deposit the
+    customer gets back in full — and tax is not part of the base.
+  - **Percent vs dollars.** A **percent** discount follows the work order:
+    add a part, or a mechanic logs more hours, and the discount grows with
+    the total. A **dollar** discount stays the same amount, but is never
+    more than the discountable total (it cannot push the work order below
+    zero). A percent above 100 counts as 100.
+  - **Before tax.** Sales tax is charged on the discounted amount. Only
+    parts and taxable misc are taxed, so the discount is split between the
+    taxable part and the rest in proportion to their amounts. Example:
+    labor $500 + parts $500, 10% discount = $100 off; half of it ($50)
+    falls on the parts, so tax is charged on $450 instead of $500.
+  - **What does not change.** Labor total, Parts total, job (block) totals
+    and every line price stay as they were — the discount is its own line.
+  - **Mechanics and the mobile app** cannot change the discount, but it is
+    never lost: when a mechanic adds a part, a timer is stopped or a
+    manager edits the work order in the app, the totals are recalculated
+    with the same discount. Moving the work order to another customer
+    keeps it too. Converting an estimate to a work order keeps it.
+  - **Two people editing at once.** The discount is merged like the Taxable
+    toggle: if you did not touch it, your Save never undoes a discount
+    somebody else just set (the page reloads and says "The discount was
+    changed by another user.").
+  - **With payments already recorded.** A discount that brings the balance
+    to exactly zero marks the work order **Paid** right after Save — the
+    same as a payment for the whole balance (use this to forgive the rest
+    of an invoice). A discount that would make the total lower than what
+    the customer has already paid is refused: "With this discount the total
+    is $…, but the customer has already paid $…. The largest discount that
+    keeps the total at the paid amount is $…." — enter that amount (or
+    delete a payment first). On a work order with sales tax that amount is a
+    little less than the balance, because the discount lowers the tax too.
+    A **paid** work order is locked, so give the discount before the last
+    payment (or click Unpaid first — that deletes its payments).
+  - **Where it shows.** The invoice/PDF, the work-order email, the customer
+    portal, the authorization page/email and the mobile work-order screen
+    print one line **Discount** (or **Discount (10%)**) with a minus sign,
+    after the charges and before Sales Tax. It cannot be hidden in PDF
+    Design. The Work Orders and Estimates lists show "incl. -$X discount"
+    under the Total of such a work order, and the totals bar under the list
+    gets "Discounts". Reports: Sales Summary gets a Discount column and
+    General Revenue a "Discounts given" row (both appear only when the
+    period has discounts). The Work Orders export has a Discount column.
+    The audit journal records the change as "Discount".
 - **What the customer sees.** The work-order page is the internal view:
   there "Labor total" includes shop supply and "Parts total" includes cores
   and misc charges. On everything sent to the customer — the invoice/PDF,
@@ -552,8 +613,9 @@ A price you edit by hand is never overwritten.
   page/email — every amount is listed exactly once: the **Labor** line is
   labor only, the **Parts** line is parts only, and **Core Charges**, **Shop
   Supplies**, **Misc** and **Sales Tax** are each their own line (shown only
-  when non-zero), so Labor + Parts + Core Charges + Shop Supplies + Misc +
-  Sales Tax = Total. The per-job **Subtotal** on the PDF, and the job
+  when non-zero), so Labor + Parts + Core Charges + Shop Supplies + Misc −
+  Discount (when the work order has one) + Sales Tax = Total. The per-job
+  **Subtotal** on the PDF, and the job
   amounts in the portal and on authorization pages, are labor + parts
   (including that job's cores and misc) without shop supply, so job
   subtotals + Shop Supplies + Sales Tax on taxable work orders add up to the
@@ -566,7 +628,8 @@ A price you edit by hand is never overwritten.
   customer just does not see shop supply itemized. "Show core charges" and
   "Show misc charges" work the same way: a hidden Core Charges / Misc line
   is folded into the Parts line. The email, portal and authorization pages
-  always show each of these as its own line.
+  always show each of these as its own line. The **Discount** line has no
+  such switch: it is always printed when the work order has a discount.
 - **"Work Order Cost"** button — internal profit view: enter mechanics'
   hourly cost rates (stored only in your browser) and see per-job cost,
   revenue and profit.
@@ -595,7 +658,11 @@ Amounts on the authorization page and email follow the customer-facing rule
 and **Block total** — the full amount of that job including shop supply,
 which is what they approve. For a whole work order each job card shows labor
 + parts without shop supply, and **Shop supply** (plus **Sales tax** on
-taxable work orders) is listed once right above the **Grand total**.
+taxable work orders) is listed once right above the **Grand total**. A
+work-order **Discount** is listed there too, with a minus sign, and the
+Grand total is already after it. An authorization for one labor shows that
+job's Block total before the work-order discount (the discount belongs to
+the whole work order, not to a job).
 
 ## Payments
 

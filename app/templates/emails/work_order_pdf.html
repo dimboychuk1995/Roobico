@@ -366,6 +366,13 @@
             <td class="tot-val">${{ "%.2f" | format(t.misc_total) }}</td>
           </tr>
           {% endif %}
+          {# Скидка на весь WO: строки выше — до скидки, налог ниже — уже после неё. #}
+          {% if t.discount_total and t.discount_total > 0 %}
+          <tr>
+            <td class="tot-lbl">{{ t.discount_label or 'Discount' }}</td>
+            <td class="tot-val">-${{ "%.2f" | format(t.discount_total) }}</td>
+          </tr>
+          {% endif %}
           {% if t.sales_tax_total and t.sales_tax_total > 0 %}
           <tr>
             <td class="tot-lbl">Sales Tax</td>

@@ -373,7 +373,11 @@ def test_every_permission_in_catalog_is_enforced_by_a_route():
                  # reports.view_financial — выбирается по ключу отчёта внутри
                  # хендлера (_report_permission_for); settings.manage_pay —
                  # поля зарплаты внутри формы пользователя.
-                 "reports.view_financial", "settings.manage_pay"}
+                 "reports.view_financial", "settings.manage_pay",
+                 # work_orders.apply_discount — скидка внутри создания и
+                 # сохранения WO (has_permission в хендлерах); поведение —
+                 # tests/test_wo_discount.py.
+                 "work_orders.apply_discount"}
     missing = []
     for key in PERMISSIONS:
         if key in mode_keys:

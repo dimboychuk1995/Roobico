@@ -508,6 +508,10 @@ export interface WorkOrderDetails {
     core_total: number;
     shop_supply_total: number;
     misc_total: number;
+    /** Скидка на весь WO (до налога); у старых серверов полей нет. */
+    discount_total?: number;
+    /** Подпись скидки: «Discount» или «Discount (10%)». */
+    discount_label?: string;
     sales_tax_total: number;
     grand_total: number;
     paid_total: number;

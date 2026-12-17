@@ -1035,9 +1035,10 @@ def _export_work_orders(shop_db, shop_id):
     ]):
         paid_map[row["_id"]] = round(float(row.get("paid") or 0), 2)
 
+    # Labor Total + Parts Total - Discount + Sales Tax = Grand Total.
     headers = ["WO Number", "Date", "Status", "Customer Name", "Unit Number",
                "VIN", "Mileage", "Description", "Labor Total", "Parts Total",
-               "Sales Tax", "Grand Total", "Paid Amount", "Balance"]
+               "Discount", "Sales Tax", "Grand Total", "Paid Amount", "Balance"]
     rows = []
     for wo in shop_db.work_orders.find(
         {"shop_id": shop_id, "is_active": {"$ne": False}}
@@ -1064,6 +1065,7 @@ def _export_work_orders(shop_db, shop_id):
             "; ".join(descriptions),
             round(float(totals.get("labor_total") or 0), 2),
             round(float(totals.get("parts_total") or 0), 2),
+            round(float(totals.get("discount_total") or 0), 2),
             round(float(totals.get("sales_tax_total") or 0), 2),
             grand,
             paid,

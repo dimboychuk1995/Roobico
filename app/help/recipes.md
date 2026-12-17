@@ -38,6 +38,53 @@ pick that scale → add at least one rule (From 0, To empty, and the percent
 — 0 for "at cost") → Save. The same happens when the part has no average
 cost yet: enter the cost on the part or type the price by hand.
 
+**Give a discount on one work order or estimate.** Open the work order →
+**Edit** → in **Order Totals** find the **Discount** box (right before
+Grand total) → pick **$** for a fixed amount or **%** for a percent → type
+the value → **Save**. Sales tax and Grand total recalculate at once, and the
+invoice/PDF, the email, the customer portal and the authorization page show
+a "Discount" line with a minus sign before Sales Tax. On a new work order
+the box works the same way before you click Create. To remove the discount,
+clear the field and Save. Leaving the field empty changes nothing.
+
+**I don't see the Discount box on the work order.** It needs the permission
+**"Give discounts on work orders & estimates"** (Settings → Roles &
+Permissions → Work Orders group). The Owner always has it; for other roles
+somebody who manages roles ticks it. Without the permission the box is
+hidden, and shown read-only only when the work order already has a
+discount. Also check that the work order is in Edit mode and not Paid.
+
+**What exactly does the discount reduce?** Labor, shop supply, parts and
+misc charges. Core charges are never discounted (the customer gets that
+deposit back in full). Tax is calculated after the discount, so it gets
+smaller too. A percent discount grows or shrinks with the work order; a
+dollar discount stays the same amount.
+
+**Why did the sales tax go down after I added a discount?** The discount is
+taken before tax, and part of it falls on the taxable parts. Example: labor
+$500 + parts $500 with a 10% discount = $100 off, $50 of it on the parts, so
+tax is charged on $450.
+
+**The customer paid most of the invoice and we forgive the rest.** Open the
+work order → Edit → Discount → **$** → type the remaining balance → Save.
+The balance becomes $0.00 and the work order is marked **Paid**
+automatically. On a work order with sales tax the discount lowers the tax
+as well, so the balance itself is a little too much and Save answers "With
+this discount the total is $…, but the customer has already paid $…. The
+largest discount that keeps the total at the paid amount is $X." — type
+that $X instead and Save again; the work order becomes Paid.
+
+**A regular discount for one customer on every work order.** The Discount
+box is per work order. For a customer who always pays less, set it up once
+instead: a cheaper **Default Labor Rate** and their own **Pricing Scale**
+for parts (see the first recipes of this section) — every new work order of
+that customer is then priced lower automatically.
+
+**How much did we give away in discounts this month?** Reports → **General
+Revenue** → row "Discounts given" (it appears when the period has
+discounts), or **Sales Summary** → the Discount column per customer. Total
+Revenue in both reports is already after discounts.
+
 **Change parts pricing for the whole shop.** Edit the default scale's rules
 (or create a new scale and "Set as default").
 
@@ -94,6 +141,8 @@ is normal, just continue.)
 
 **Overpayment / deposit.** Recording more than the balance is blocked, on
 work orders and vendor orders alike. There is no deposit/credit feature.
+For the same reason a discount cannot make a work order's total lower than
+what the customer has already paid.
 
 **Estimates.** Create a quote via Create Work Order dropdown → "Save as
 Estimate" — it lives on the Estimates tab, takes no parts from stock and

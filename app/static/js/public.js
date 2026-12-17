@@ -14,8 +14,101 @@
 		"payments_page",
 		"payments_per_page",
 	];
-	var activeSearchController = null;
-	var activeNavigationController = null;
+	// Поиск и навигация подменяют одну и ту же область (.app-main-col), поэтому
+	// «контентный» запрос в полёте всегда один: новый отменяет предыдущий, а
+	// ответ применяется, только пока его запрос остаётся последним. Раньше у
+	// поиска и навигации были независимые контроллеры — опоздавший ответ
+	// навигации затирал результат поиска, и список переставал совпадать с тем,
+	// что набрано в поле.
+	var contentRequest = null; // { kind: "search" | "nav", controller, input, signature }
+
+	function beginContentRequest(kind) {
+		if (contentRequest) {
+			contentRequest.controller.abort();
+		}
+		contentRequest = { kind: kind, controller: new AbortController() };
+		return contentRequest;
+	}
+
+	function finishContentRequest(request) {
+		if (contentRequest === request) {
+			contentRequest = null;
+		}
+		if (!contentRequest) {
+			document.body.classList.remove("is-search-loading");
+		}
+	}
+
+	// Поле поиска, у которого тикает debounce. Переход по сайдбару его
+	// сбрасывает: иначе отложенный поиск старой страницы стартует посреди
+	// перехода и отменяет его.
+	var debouncingInput = null;
+
+	function cancelPendingSearchDebounce() {
+		if (debouncingInput && debouncingInput._inputDebounceTimer) {
+			clearTimeout(debouncingInput._inputDebounceTimer);
+			debouncingInput._inputDebounceTimer = null;
+		}
+		debouncingInput = null;
+	}
+
+	// Адрес (без #hash), под который показан контент. Обновляется при любом
+	// push/replaceState — своём и чужом (calendar.js, parts.js), — поэтому
+	// popstate, где сменился только #hash (вкладки, <a href="#">), отличим от
+	// настоящего перехода по истории.
+	function locationKey() {
+		return window.location.pathname + window.location.search;
+	}
+
+	var shownLocationKey = locationKey();
+
+	["pushState", "replaceState"].forEach(function (method) {
+		var original = window.history && window.history[method];
+		if (typeof original !== "function") return;
+		window.history[method] = function () {
+			var result = original.apply(this, arguments);
+			shownLocationKey = locationKey();
+			return result;
+		};
+	});
+
+	// Страницы, которые мягко открыть нельзя (свои скрипты лежат вне
+	// .app-main-col — см. data-page-scripts в public_base.html). Запоминаем на
+	// сессию вкладки, чтобы следующий клик сразу шёл обычной загрузкой, без
+	// холостого fetch.
+	var FULL_LOAD_PATHS_KEY = "roobico.fullLoadPaths";
+
+	function normalizePath(path) {
+		var value = String(path || "").trim();
+		if (!value) return "/";
+		if (value.length > 1) {
+			value = value.replace(/\/+$/, "");
+		}
+		return value || "/";
+	}
+
+	function readFullLoadPaths() {
+		try {
+			var parsed = JSON.parse(window.sessionStorage.getItem(FULL_LOAD_PATHS_KEY) || "{}");
+			return parsed && typeof parsed === "object" ? parsed : {};
+		} catch (e) {
+			return {};
+		}
+	}
+
+	function needsFullLoad(pathname) {
+		return readFullLoadPaths()[normalizePath(pathname)] === 1;
+	}
+
+	function rememberFullLoadPath(pathname) {
+		try {
+			var paths = readFullLoadPaths();
+			paths[normalizePath(pathname)] = 1;
+			window.sessionStorage.setItem(FULL_LOAD_PATHS_KEY, JSON.stringify(paths));
+		} catch (e) {
+			// Хранилище недоступно — просто будет лишний fetch перед загрузкой.
+		}
+	}
 
 	// Скрипты из этого списка выполняются один раз за сессию страницы.
 	// При подмене контента (.app-main-col) они НЕ перевыполняются — иначе
@@ -58,10 +151,12 @@
 		return tabInput ? String(tabInput.value || "") : "";
 	}
 
-	function buildSearchUrl(form, input) {
+	// qOverride — посчитать адрес для заданного текста запроса вместо того,
+	// что сейчас набрано в поле (нужно для подписи «что показано на странице»).
+	function buildSearchUrl(form, input, qOverride) {
 		var url = new URL(getFormActionPath(form), window.location.origin);
 		var formData = new FormData(form);
-		var qValue = (input.value || "").trim();
+		var qValue = String(typeof qOverride === "string" ? qOverride : (input.value || "")).trim();
 
 		for (var i = 0; i < pageInputNames.length; i += 1) {
 			formData.delete(pageInputNames[i]);
@@ -89,8 +184,8 @@
 		return url;
 	}
 
-	function buildFormSignature(form, input) {
-		var url = buildSearchUrl(form, input);
+	function buildFormSignature(form, input, qOverride) {
+		var url = buildSearchUrl(form, input, qOverride);
 		return url.pathname + "?" + url.searchParams.toString();
 	}
 
@@ -111,14 +206,33 @@
 		return null;
 	}
 
-	function replaceMainContent(html) {
+	// Подменяет .app-main-col контентом из html. Возвращает Promise с исходом:
+	//   "applied"   — контент заменён;
+	//   "stale"     — пока ждали стили, запрос перестал быть последним;
+	//   "full-load" — мягко открыть нельзя, вызывающий делает обычный переход.
+	// options:
+	//   searchInput     — поле, из которого шёл поиск: его живой узел
+	//                     пересаживается в новый контент (фокус, каретка и
+	//                     допечатанный текст остаются). Остальные поля и все
+	//                     поля при навигации — как отрисовал сервер;
+	//   isCurrent()     — запрос всё ещё последний?
+	//   beforeSwap()    — вызывается прямо перед подменой: адрес в history
+	//                     обновляют ДО неё, скрипты страницы читают его при init.
+	function replaceMainContent(html, options) {
+		options = options || {};
 		var parser = new DOMParser();
 		var doc = parser.parseFromString(html, "text/html");
 		var newMainCol = doc.querySelector(".app-main-col");
 		var currentMainCol = document.querySelector(".app-main-col");
 
 		if (!newMainCol || !currentMainCol) {
-			return false;
+			return Promise.resolve("full-load");
+		}
+		// У страницы есть свои скрипты вне .app-main-col (блок extra_scripts):
+		// подмена их не выполнит, и страница останется без обработчиков —
+		// так «молчал» поиск уроков в Education после перехода по сайдбару.
+		if (doc.body && doc.body.getAttribute("data-page-scripts") === "1") {
+			return Promise.resolve("full-load");
 		}
 
 		// Inject any new <link rel="stylesheet"> from the fetched page's <head>
@@ -147,6 +261,13 @@
 		}
 
 		function finishReplace() {
+			if (typeof options.isCurrent === "function" && !options.isCurrent()) {
+				return "stale";
+			}
+			if (typeof options.beforeSwap === "function") {
+				options.beforeSwap();
+			}
+
 			// Снимок уже выполненных скриптов строим ДО вставки нового контента:
 			// ленивый getExecutedScriptSet сканирует весь документ, и если первый
 			// вызов случится после подмены, свежевставленный (ещё инертный)
@@ -155,13 +276,14 @@
 			getExecutedScriptSet();
 
 			// --- Preserve focused search input across the swap ---------------
-			// If the user is focused in an <input name="q">, we transplant the
-			// exact DOM node into the new tree. To keep native focus + caret,
+			// If the user is focused in the <input name="q"> that ran the search,
+			// we transplant the exact DOM node into the new tree. To keep native focus + caret,
 			// the input must NEVER leave the document during the swap. We
 			// park it in a hidden, in-document holder, perform the content
 			// swap, then move it into its new place — focus survives because
 			// the element is always attached to the live document.
 			var liveInput = null;
+			var liveInputFocused = false;
 			var liveInputActionPath = "";
 			var liveInputTabValue = "";
 			var holder = null;
@@ -171,11 +293,23 @@
 			var savedSelectionStart = null;
 			var savedSelectionEnd = null;
 			var savedSelectionDirection = null;
-			var active = document.activeElement;
-			if (active && active.tagName === "INPUT" && active.name === "q") {
-				var liveForm = active.form || active.closest("form");
-				if (liveForm && currentMainCol.contains(active)) {
-					liveInput = active;
+			var candidate = null;
+			var searchInput = options.searchInput || null;
+			if (searchInput && currentMainCol.contains(searchInput)) {
+				if (document.activeElement === searchInput) {
+					candidate = searchInput;
+					liveInputFocused = true;
+				} else if (searchInput._inputDebounceTimer) {
+					// Поле уже без фокуса, но в нём допечатан текст, поиск по
+					// которому ещё не ушёл (тикает debounce) — тоже переносим,
+					// иначе набранное пропадёт вместе со старым полем.
+					candidate = searchInput;
+				}
+			}
+			if (candidate) {
+				var liveForm = candidate.form || candidate.closest("form");
+				if (liveForm) {
+					liveInput = candidate;
 					liveInputActionPath = getFormActionPath(liveForm);
 					liveInputTabValue = getFormTabValue(liveForm);
 					try {
@@ -258,6 +392,11 @@
 					var attr = oldScript.attributes[a];
 					newScript.setAttribute(attr.name, attr.value);
 				}
+				if (srcAttr) {
+					// Скрипт, созданный из JS, по умолчанию async — внешние
+					// файлы выполнились бы в порядке загрузки, а не разметки.
+					newScript.async = false;
+				}
 				newScript.text = oldScript.text || oldScript.textContent || "";
 				oldScript.parentNode.replaceChild(newScript, oldScript);
 			}
@@ -278,20 +417,24 @@
 			// either synchronously or via microtask / rAF / setTimeout(0).
 			// Re-assert focus + caret position multiple times to win every
 			// race. Each attempt is a no-op if focus is already on the input.
-			if (liveInput && liveInput.isConnected) {
+			if (liveInputFocused && liveInput && liveInput.isConnected) {
 				var attemptsLeft = 4;
+				var savedValue = liveInput.value;
 
 				function ensureFocus() {
 					if (!liveInput.isConnected) return;
-					if (document.activeElement !== liveInput) {
-						try {
-							liveInput.focus({ preventScroll: true });
-						} catch (e) { /* no-op */ }
-					}
+					// Фокус уже в поле — каретку не трогаем: между попытками
+					// человек успевает напечатать символ, и возврат каретки на
+					// сохранённое место вставил бы следующий символ не туда.
+					if (document.activeElement === liveInput) return;
+					try {
+						liveInput.focus({ preventScroll: true });
+					} catch (e) { /* no-op */ }
 					if (
 						savedSelectionStart != null &&
 						savedSelectionEnd != null &&
-						document.activeElement === liveInput
+						document.activeElement === liveInput &&
+						liveInput.value === savedValue
 					) {
 						var maxPos = (liveInput.value || "").length;
 						var s = Math.min(savedSelectionStart, maxPos);
@@ -318,26 +461,36 @@
 				// Macrotask — beats setTimeout(0) stealers (e.g. Bootstrap).
 				setTimeout(ensureFocus, 0);
 			}
+			return "applied";
 		}
 
 		if (cssPromises.length > 0) {
-			Promise.all(cssPromises).then(finishReplace);
-		} else {
-			finishReplace();
+			return Promise.all(cssPromises).then(finishReplace);
 		}
-		return true;
+		// Исполнитель Promise выполняется синхронно (как и раньше, без стилей
+		// подмена происходит сразу), а исключение превращает в отказ.
+		return new Promise(function (resolve) {
+			resolve(finishReplace());
+		});
+	}
+
+	// Страницы пунктов сайдбара — единственные, что рассчитаны на мягкую
+	// загрузку: их скрипты умеют переинициализироваться.
+	function isSidebarPath(pathname) {
+		var wanted = normalizePath(pathname);
+		var links = document.querySelectorAll("a.app-sidebar-link[href]");
+		for (var i = 0; i < links.length; i += 1) {
+			try {
+				var linkPath = new URL(links[i].getAttribute("href"), window.location.origin).pathname;
+				if (normalizePath(linkPath) === wanted) return true;
+			} catch (e) {
+				// Кривой href — не наш случай.
+			}
+		}
+		return false;
 	}
 
 	function updateSidebarActiveState(pathname) {
-		function normalizePath(path) {
-			var value = String(path || "").trim();
-			if (!value) return "/";
-			if (value.length > 1) {
-				value = value.replace(/\/+$/, "");
-			}
-			return value || "/";
-		}
-
 		var currentPath = normalizePath(pathname);
 		var links = document.querySelectorAll(".app-sidebar-link");
 		for (var i = 0; i < links.length; i += 1) {
@@ -368,14 +521,14 @@
 		if (anchor.hasAttribute("download")) return false;
 		if (url.origin !== window.location.origin) return false;
 		if (url.pathname === window.location.pathname && url.search === window.location.search) return false;
+		if (needsFullLoad(url.pathname)) return false;
 		return true;
 	}
 
 	async function runSidebarNavigation(url, shouldPushHistory) {
-		if (activeNavigationController) {
-			activeNavigationController.abort();
-		}
-		activeNavigationController = new AbortController();
+		// Отложенный поиск старой страницы не должен стартовать посреди перехода.
+		cancelPendingSearchDebounce();
+		var request = beginContentRequest("nav");
 
 		try {
 			document.body.classList.add("is-search-loading");
@@ -385,7 +538,7 @@
 					"X-Requested-With": "XMLHttpRequest",
 					"Accept": "text/html",
 				},
-				signal: activeNavigationController.signal,
+				signal: request.controller.signal,
 				credentials: "same-origin",
 			});
 
@@ -394,16 +547,35 @@
 			}
 
 			var html = await response.text();
-			var replaced = replaceMainContent(html);
-			if (!replaced) {
+			if (contentRequest !== request) {
+				return;
+			}
+
+			var outcome = await replaceMainContent(html, {
+				isCurrent: function () {
+					return contentRequest === request;
+				},
+				// Адрес меняем ДО подмены: скрипты страницы и привязка форм поиска
+				// читают window.location при инициализации. Раньше они видели адрес
+				// ПРЕДЫДУЩЕЙ страницы — её фильтр дат считался выбранным вручную, и
+				// поиск на новой странице искал только в текущем месяце.
+				beforeSwap: function () {
+					if (shouldPushHistory) {
+						window.history.pushState({}, "", url.pathname + url.search + url.hash);
+					}
+				},
+			});
+
+			if (outcome === "full-load") {
+				rememberFullLoadPath(url.pathname);
 				window.location.assign(url.toString());
+				return;
+			}
+			if (outcome !== "applied") {
 				return;
 			}
 
 			updateSidebarActiveState(url.pathname);
-			if (shouldPushHistory) {
-				window.history.pushState({}, "", url.pathname + url.search + url.hash);
-			}
 			window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 		} catch (error) {
 			if (error && error.name === "AbortError") {
@@ -411,7 +583,7 @@
 			}
 			window.location.assign(url.toString());
 		} finally {
-			document.body.classList.remove("is-search-loading");
+			finishContentRequest(request);
 		}
 	}
 
@@ -444,27 +616,53 @@
 		});
 
 		window.addEventListener("popstate", function () {
-			var links = document.querySelectorAll(".app-sidebar-link");
-			var hasSidebar = links && links.length > 0;
-			if (!hasSidebar) return;
+			if (!document.querySelector(".app-sidebar-link")) return;
+
+			// Сменился только #hash (вкладка, <a href="#">) — контент тот же.
+			// Браузер шлёт popstate и на такую смену; раньше каждый клик по
+			// вкладке заново тянул всю страницу, и этот ответ мог прийти позже
+			// результата поиска и затереть его.
+			var key = locationKey();
+			if (key === shownLocationKey) return;
+			shownLocationKey = key;
 
 			var url = new URL(window.location.href);
+			// «Назад» на страницу вне сайдбара (карточка WO, клиента, настройки):
+			// она не рассчитана на мягкую подмену — грузим целиком.
+			if (!isSidebarPath(url.pathname) || needsFullLoad(url.pathname)) {
+				cancelPendingSearchDebounce();
+				window.location.reload();
+				return;
+			}
 			runSidebarNavigation(url, false);
+		});
+
+		// Страницу вернули из bfcache: запрос, который был в полёте при уходе,
+		// уже не завершится — не даём ему держать состояние «идёт загрузка».
+		window.addEventListener("pageshow", function (event) {
+			if (!event.persisted) return;
+			if (contentRequest) {
+				contentRequest.controller.abort();
+				contentRequest = null;
+			}
+			document.body.classList.remove("is-search-loading");
+			shownLocationKey = locationKey();
 		});
 	}
 
 	async function runSearch(form, input) {
 		var url = buildSearchUrl(form, input);
-
-		if (activeSearchController) {
-			activeSearchController.abort();
-		}
-		activeSearchController = new AbortController();
+		var requestedQuery = String(input.value || "").trim();
+		var request = beginContentRequest("search");
+		request.input = input;
+		request.signature = url.pathname + "?" + url.searchParams.toString();
 
 		// Show a subtle loading hint only if the request is slow (>400ms).
 		// This avoids the dim "page refresh" flash on every keystroke.
 		var loadingTimer = setTimeout(function () {
-			document.body.classList.add("is-search-loading");
+			if (contentRequest === request) {
+				document.body.classList.add("is-search-loading");
+			}
 		}, 400);
 
 		try {
@@ -474,7 +672,7 @@
 					"X-Requested-With": "XMLHttpRequest",
 					"Accept": "text/html",
 				},
-				signal: activeSearchController.signal,
+				signal: request.controller.signal,
 				credentials: "same-origin",
 			});
 
@@ -483,17 +681,29 @@
 			}
 
 			var html = await response.text();
-
-			// Update URL BEFORE replacing content so that any code triggered
-			// by the "content-replaced" event (e.g. loadPaymentsData) reads
-			// the correct window.location.search with q / date params.
-			var hash = window.location.hash || "";
-			window.history.replaceState({}, "", url.pathname + url.search + hash);
-
-			var replaced = replaceMainContent(html);
-			if (!replaced) {
-				window.location.assign(url.toString());
+			if (contentRequest !== request) {
 				return;
+			}
+
+			var outcome = await replaceMainContent(html, {
+				searchInput: input,
+				isCurrent: function () {
+					return contentRequest === request;
+				},
+				beforeSwap: function () {
+					// Update URL BEFORE replacing content so that any code triggered
+					// by the "content-replaced" event (e.g. loadPaymentsData) reads
+					// the correct window.location.search with q / date params.
+					var hash = window.location.hash || "";
+					window.history.replaceState({}, "", url.pathname + url.search + hash);
+					// Под какой текст запроса пришёл контент: после подмены поле
+					// сверяется с ним (см. setupAutoSearch), а не само с собой.
+					input._shownQuery = requestedQuery;
+				},
+			});
+
+			if (outcome === "full-load") {
+				window.location.assign(url.toString());
 			}
 			// Focus + caret are preserved by replaceMainContent which
 			// transplants the live <input> node into the new tree.
@@ -504,7 +714,7 @@
 			window.location.assign(url.toString());
 		} finally {
 			clearTimeout(loadingTimer);
-			document.body.classList.remove("is-search-loading");
+			finishContentRequest(request);
 		}
 	}
 
@@ -639,14 +849,49 @@
 			return input.form || input.closest("form") || form;
 		}
 
-		function submitIfChanged() {
+		var INPUT_DEBOUNCE_MS = 250;
+
+		// Подпись «что сейчас показано» — input.dataset.lastSearchSignature.
+		// Она меняется только когда контент реально подменён (см. перепривязку
+		// ниже), а не в момент отправки запроса: отменённый или опоздавший
+		// запрос не должен считаться выполненным поиском.
+		function submitIfChanged(force) {
 			var liveForm = currentForm();
-			var nextSignature = buildFormSignature(liveForm, input);
-			if (nextSignature === (input.dataset.lastSearchSignature || "")) {
+			var wanted = buildFormSignature(liveForm, input);
+			var inFlight = contentRequest && contentRequest.kind === "search" && contentRequest.input === input
+				? contentRequest
+				: null;
+
+			if (inFlight && inFlight.signature === wanted) {
+				return; // ровно это уже запрошено
+			}
+			if (!force && wanted === (input.dataset.lastSearchSignature || "")) {
+				// Вернулись к тому, что показано — запрос в полёте больше не нужен.
+				if (inFlight) {
+					inFlight.controller.abort();
+				}
 				return;
 			}
-			input.dataset.lastSearchSignature = nextSignature;
 			runSearch(liveForm, input);
+		}
+
+		function scheduleSearch() {
+			if (input._inputDebounceTimer) {
+				clearTimeout(input._inputDebounceTimer);
+			}
+			debouncingInput = input;
+			input._inputDebounceTimer = setTimeout(function () {
+				input._inputDebounceTimer = null;
+				if (debouncingInput === input) {
+					debouncingInput = null;
+				}
+				// Поле уже не на странице (контент заменили без него) —
+				// искать по нему нечего.
+				if (!input.isConnected) {
+					return;
+				}
+				submitIfChanged(false);
+			}, INPUT_DEBOUNCE_MS);
 		}
 
 		// Form-level listeners (submit/change) are bound only to this form
@@ -658,7 +903,9 @@
 				clearTimeout(input._inputDebounceTimer);
 				input._inputDebounceTimer = null;
 			}
-			submitIfChanged();
+			// Enter — явная просьба искать: перезапрашиваем, даже если по
+			// подписи «уже показано».
+			submitIfChanged(true);
 		});
 
 		form.addEventListener("change", function (event) {
@@ -681,31 +928,36 @@
 					presetSelect.value = "custom";
 				}
 			}
-			submitIfChanged();
+			submitIfChanged(false);
 		});
 
 		// Input-level listener: bind ONCE per input lifetime. The input node
 		// is preserved across AJAX swaps (transplanted into the new form), so
 		// we must not attach duplicate listeners.
 		if (input.dataset.autoSearchInputBound === "1") {
-			// Initialize signature for the new form so a re-bind doesn't
-			// trigger an immediate refetch.
-			input.dataset.lastSearchSignature = buildFormSignature(currentForm(), input);
+			// Поле пережило подмену: его пересадили в свежую форму. Подпись
+			// «что показано» считаем по тексту, под который пришёл контент, а НЕ
+			// по текущему тексту поля — человек мог допечатать, пока ответ был в
+			// пути. Раньше подпись бралась из живого значения: допечатанное
+			// считалось уже найденным, и поиск по нему молча не уходил («ввожу —
+			// ничего не происходит»).
+			var shownQuery = typeof input._shownQuery === "string"
+				? input._shownQuery
+				: String(input.getAttribute("value") || "").trim();
+			input._shownQuery = null;
+			input.dataset.lastSearchSignature = buildFormSignature(currentForm(), input, shownQuery);
+			// Набранное разошлось с показанным, а debounce уже не тикает —
+			// доискиваем сами. Повторный запрос уйдёт с текущим текстом, так что
+			// после него тексты совпадут: цикла нет.
+			if (String(input.value || "").trim() !== shownQuery && !input._inputDebounceTimer) {
+				scheduleSearch();
+			}
 			return;
 		}
 		input.dataset.autoSearchInputBound = "1";
 		input.dataset.lastSearchSignature = buildFormSignature(currentForm(), input);
 
-		var INPUT_DEBOUNCE_MS = 250;
-		input.addEventListener("input", function () {
-			if (input._inputDebounceTimer) {
-				clearTimeout(input._inputDebounceTimer);
-			}
-			input._inputDebounceTimer = setTimeout(function () {
-				input._inputDebounceTimer = null;
-				submitIfChanged();
-			}, INPUT_DEBOUNCE_MS);
-		});
+		input.addEventListener("input", scheduleSearch);
 	}
 
 	function bindAutoSearchForms() {

@@ -1207,6 +1207,9 @@ html[data-theme="dark"] .wo-totals-chip.wo-grand-total {
 html[data-theme="dark"] .wo-totals-chip.wo-grand-total strong {
   color: #ffffff !important;
 }
+html[data-theme="dark"] .wo-totals-chip strong.wo-discount-amount {
+  color: #f87171 !important;
+}
 
 /* -- WO labor cards -- */
 html[data-theme="dark"] .wo-labor.card {

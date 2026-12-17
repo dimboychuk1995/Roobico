@@ -106,6 +106,17 @@ Roobico — мультитенантный SaaS для автосервисов 
 - Статика версионируется автоматически (`?v=ASSET_VERSION` через url_defaults) —
   ручные `?v=` в шаблонах не писать.
 - Ошибки AJAX показывать пользователю (toast/SweetAlert), не только в console.
+- **Мягкая подмена контента** (`static/js/public.js`): живой поиск списков
+  (`form[method=get]` с `input[name=q]`) и клики по сайдбару заменяют только
+  `.app-main-col`, без перезагрузки страницы. Отсюда правила для страниц
+  сайдбара: скрипты страницы лежат внутри `app_content` (страница с
+  непустым `extra_scripts` получает `data-page-scripts` и открывается полной
+  загрузкой); инициализация — не только по `DOMContentLoaded` (он не
+  повторится), а с проверкой `readyState` + по событию
+  `roobico:content-replaced` на `window`; адрес вкладки — через
+  `history.replaceState`, не `location.hash`. Поведение закреплено
+  браузерными тестами `tests/test_soft_navigation_js.py` (нужен Playwright
+  с Chromium в venv, иначе пропускаются).
 
 ## Архитектура кода
 

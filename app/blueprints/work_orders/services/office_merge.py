@@ -106,12 +106,18 @@ from app.blueprints.work_orders.services.lookups import (
 from app.blueprints.work_orders.services.mechanic_done import clear_mechanic_done_fields
 from app.blueprints.work_orders.services.mechanic_editor import parse_mileage
 from app.blueprints.work_orders.services.mechanic_view import wo_labors_rev
-from app.blueprints.work_orders.services.payments import _sum_active_work_order_payments
+from app.blueprints.work_orders.services.payments import (
+    _build_work_order_payment_summary,
+    _sum_active_work_order_payments,
+    _sync_work_order_payment_state,
+)
 from app.blueprints.work_orders.services.totals import (
     _apply_sales_tax_to_totals,
     _get_shop_sales_tax_context,
     _is_customer_taxable,
     align_totals_with_labors,
+    discount_input,
+    largest_discount_amount,
     misc_taxable_total_for_labors,
     normalize_parts_payload,
     normalize_totals_payload,
@@ -160,8 +166,8 @@ def office_view_wo_fields(shop_db, shop, wo: dict, *, supply_pct=None) -> dict:
     вьюхи офиса (база 3-way полей WO следующего Save этой вкладки):
     edit_views.wo_fields_of + work_order_date_input (дата в поле страницы),
     is_taxable (флаг налога страницы: из totals, нет ключа — False, как
-    normalize_totals_payload) и shop_supply_pct (зафиксированный процент
-    shop supply страницы).
+    normalize_totals_payload), shop_supply_pct (зафиксированный процент
+    shop supply страницы) и скидка страницы (discount_type + discount_value).
     """
     wo = wo if isinstance(wo, dict) else {}
     totals = wo.get("totals") if isinstance(wo.get("totals"), dict) else {}
@@ -173,6 +179,7 @@ def office_view_wo_fields(shop_db, shop, wo: dict, *, supply_pct=None) -> dict:
     if supply_pct is None:
         supply_pct = locked_shop_supply_pct(shop_db, shop["_id"], totals)
     fields["shop_supply_pct"] = float(supply_pct or 0)
+    fields.update(discount_input(totals))
     return fields
 
 
@@ -184,6 +191,11 @@ def _client_wo_fields(data: dict, raw_totals: dict) -> dict:
         "work_order_date": norm_text(data.get("work_order_date")),
         "mileage": parse_mileage(data.get("unit_mileage")),
         "is_taxable": bool(raw_totals.get("is_taxable")) if "is_taxable" in raw_totals else None,
+        # Старый JS (страница открыта до появления скидок) полей скидки не шлёт.
+        "discount": (
+            discount_input(raw_totals)
+            if ("discount_type" in raw_totals or "discount_value" in raw_totals) else None
+        ),
     }
 
 
@@ -195,6 +207,10 @@ class _WoLevel:
     work_order_date: object = None
     mileage: int | None = None      # записать снимок пробега или None — не трогать
     is_taxable: bool = False        # итоговый флаг налога
+    # Итоговое определение скидки ({"discount_type", "discount_value"}) и
+    # признак, что её поменял ЭТОТ Save (а не осталась текущая).
+    discount: dict = field(default_factory=dict)
+    discount_changed: bool = False
     notes: list = field(default_factory=list)
     foreign: bool = False           # вкладка показывает устаревшее значение — перечитать
     # Клиента WO сменил другой пользователь (transfer), а вкладка показывает
@@ -202,10 +218,12 @@ class _WoLevel:
     customer_moved: bool = False
 
 
-def _merge_wo_fields(shop_db, wo: dict, client: dict, base) -> _WoLevel:
+def _merge_wo_fields(shop_db, wo: dict, client: dict, base, *, can_discount: bool = False) -> _WoLevel:
     """3-way полей уровня WO: значение формы применяется, только если оно
     отличается от того, что показала страница (base); иначе остаётся текущее.
-    Без base (старая вкладка, вьюха не нашлась) — форма побеждает, как раньше."""
+    Без base (старая вкладка, вьюха не нашлась) — форма побеждает, как раньше.
+    Скидку меняет только пользователь с правом work_orders.apply_discount
+    (can_discount): у остальных на WO остаётся текущая, что бы ни прислала форма."""
     base = base if isinstance(base, dict) else None
     out = _WoLevel()
 
@@ -266,6 +284,22 @@ def _merge_wo_fields(shop_db, wo: dict, client: dict, base) -> _WoLevel:
         if out.is_taxable != mine_tax:
             out.foreign = True
             out.notes.append("The sales tax setting was changed by another user.")
+
+    current_discount = discount_input(totals)
+    mine_discount = client.get("discount")
+    out.discount = current_discount
+    if mine_discount is not None and mine_discount != current_discount:
+        shown = discount_input(base) if base is not None and "discount_value" in base else None
+        if can_discount and (shown is None or mine_discount != shown):
+            out.discount = mine_discount
+            out.discount_changed = True
+            if shown is not None and current_discount != shown:
+                out.notes.append("The discount was also changed by another user; your value was kept.")
+        else:
+            # Форма показывает не ту скидку, что на WO: её поменял другой
+            # пользователь (или у этого нет права на скидку) — перечитать.
+            out.foreign = True
+            out.notes.append("The discount was changed by another user.")
     return out
 
 
@@ -286,6 +320,8 @@ def _belief_wo_fields(shop_db, shop, written: dict, client: dict, base) -> dict:
         fields["is_taxable"] = bool(client["is_taxable"])
     if client.get("mileage") is not None:
         fields["mileage"] = client["mileage"]
+    if client.get("discount") is not None:
+        fields.update(client["discount"])
     return fields
 
 
@@ -625,15 +661,62 @@ def _locked_tax_rate(shop_db, shop, wo: dict):
     return rate
 
 
+def _reject_discount_below_paid(shop_db, wo: dict, totals: dict) -> None:
+    """Скидку увеличили так, что итог стал меньше уже принятых платежей:
+    клиент оказался бы с переплатой, которую некуда записать, — как и платёж
+    больше остатка, такой Save отклоняется. Уменьшение скидки не трогаем
+    (им как раз исправляют ошибку)."""
+    before = wo.get("totals") if isinstance(wo.get("totals"), dict) else {}
+    if round2(totals.get("discount_total")) <= round2(before.get("discount_total")):
+        return
+    paid = _sum_active_work_order_payments(shop_db, wo["_id"])
+    grand = round2(totals.get("grand_total"))
+    if paid > 0 and grand < round2(paid - 0.01):
+        # Скидка снижает и налог, поэтому «скидка = остаток» на WO с налогом
+        # уводит итог ниже оплаченного — подсказываем точную границу.
+        largest = largest_discount_amount(totals, paid)
+        raise SaveRejected({
+            "ok": False,
+            "error": "discount_below_paid",
+            "message": (
+                f"With this discount the total is ${grand:,.2f}, but the customer has already paid ${paid:,.2f}. "
+                f"The largest discount that keeps the total at the paid amount is ${largest:,.2f}."
+            ),
+            "largest_discount": largest,
+        }, 200)
+
+
+def _mark_paid_after_discount(shop_db, shop_id, wo_id, user_id, now) -> str | None:
+    """
+    Скидка закрыла остаток WO, по которому уже есть платежи, — WO становится
+    paid, как после платежа на весь остаток (иначе он остался бы открытым с
+    нулевым балансом: платёж на $0 принять нельзя). Возвращает "paid" или None.
+    Без платежей (скидка 100% на неоплаченный WO) статус не трогаем.
+    """
+    fresh = shop_db.work_orders.find_one({"_id": wo_id, "shop_id": shop_id, "is_active": True})
+    if not fresh or (fresh.get("status") or "open") in ("paid", "estimate"):
+        return None
+    paid = _sum_active_work_order_payments(shop_db, wo_id)
+    if paid <= 0.01 or not _build_work_order_payment_summary(fresh, paid)["is_fully_paid"]:
+        return None
+    summary = _sync_work_order_payment_state(shop_db, fresh, user_id, now) or {}
+    return "paid" if summary.get("status") == "paid" else None
+
+
 # ───────────────────────── сохранение ─────────────────────────
 
 
-def save_office_edit(shop_db, shop, wo_id, data, *, user_id, sid: str, request_started_at, initial_wo=None):
+def save_office_edit(
+    shop_db, shop, wo_id, data, *, user_id, sid: str, request_started_at, initial_wo=None, can_discount: bool = False,
+):
     """
     Офисный Save (пользователь не в механик-режиме): merge строк, 3-way полей
     WO, тоталы, CAS, побочные эффекты после записи. Ответ — прежние ключи +
     view_id, merged_view_id, labors_rev (итоговая), client_keys,
     merged_foreign, merge_notes, warnings. Возвращает (payload, http_status).
+
+    can_discount — у пользователя есть право work_orders.apply_discount: без
+    него скидка из формы не принимается, на WO остаётся прежняя.
     """
     data = data if isinstance(data, dict) else {}
     payload_rows = data.get("labors", data.get("blocks"))
@@ -669,7 +752,7 @@ def save_office_edit(shop_db, shop, wo_id, data, *, user_id, sid: str, request_s
                 request_started_at=request_started_at, mine_rows=payload_rows, is_mechanic=False,
             )
         choice = memo["choice"]
-        level = _merge_wo_fields(shop_db, wo, client_fields, choice.wo_fields)
+        level = _merge_wo_fields(shop_db, wo, client_fields, choice.wo_fields, can_discount=can_discount)
         _validate_wo_level(shop_db, shop_id, wo, level)
 
         mine, templates = _office_mine(payload_rows, client_totals, mechanics_by_id, wo, choice.rows)
@@ -716,7 +799,12 @@ def save_office_edit(shop_db, shop, wo_id, data, *, user_id, sid: str, request_s
                 supply_pct = locked_shop_supply_pct(shop_db, shop_id, wo.get("totals"))
             totals = _merged_totals(raw_totals, data, result, labors, rates=rates, supply_pct=float(supply_pct or 0))
             _refresh_full_totals(labors, result, raw_totals, totals)
+        # Скидка — та, что решил 3-way (форма с правом на скидку или текущая
+        # на WO); сумма скидки, налог и итог считаются заново для этих тоталов.
+        totals.update(level.discount)
         totals = _apply_sales_tax_to_totals(totals, _locked_tax_rate(shop_db, shop, wo), level.is_taxable)
+        if level.discount_changed:
+            _reject_discount_below_paid(shop_db, wo, totals)
 
         set_fields = {
             "labors": labors,
@@ -898,6 +986,24 @@ def _finish_office_save(shop_db, shop, outcome, *, client_fields, mechanics_by_i
     except Exception:
         current_app.logger.exception("WO %s saved, but the time-based assignment sync failed", wo_id)
         _warn(FOLLOW_UP_WARNING)
+
+    final_status = set_fields.get("status") or (wo.get("status") or "open")
+    if level.discount_changed:
+        # После синка назначений (он двигает labors_rev) и до календаря:
+        # привязанные записи получат уже итоговый статус.
+        try:
+            marked = _mark_paid_after_discount(shop_db, shop_id, wo_id, user_id, set_fields["updated_at"])
+            if marked:
+                audit_log.log_event(
+                    "status", "work_order", wo_id, label=audit_log.wo_label(wo),
+                    summary=f"{audit_log.wo_label(wo)}: status {final_status} -> {marked} "
+                            "(the discount covered the remaining balance)",
+                    changes=[audit_log.change("status", final_status, marked)],
+                )
+                final_status = marked
+        except Exception:
+            current_app.logger.exception("WO %s saved, but the payment status after the discount was not updated", wo_id)
+            _warn(FOLLOW_UP_WARNING)
     # Привязанные записи календаря: статус по сохранённому WO, клиент/юнит —
     # если их поменяли.
     try:
@@ -910,7 +1016,7 @@ def _finish_office_save(shop_db, shop, outcome, *, client_fields, mechanics_by_i
 
     return {
         "ok": True,
-        "status": set_fields.get("status") or (wo.get("status") or "open"),
+        "status": final_status,
         # Порядок — как у присланных строк: веб-форма подхватывает id, выданные
         # сервером новым строкам (повторный Save не плодит новые id).
         "labor_ids": list(result.labor_ids),

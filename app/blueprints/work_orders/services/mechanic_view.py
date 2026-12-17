@@ -38,6 +38,7 @@ WO_LIST_MONEY_KEYS = (
     "labor_total",
     "parts_total",
     "sales_tax_total",
+    "discount_total",
     "grand_total",
     "paid_amount",
     "balance",

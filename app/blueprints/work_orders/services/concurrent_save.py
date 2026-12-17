@@ -73,6 +73,7 @@ from app.blueprints.work_orders.services.mobile_editor import (
 )
 from app.blueprints.work_orders.services.totals import (
     _apply_sales_tax_to_totals,
+    carry_discount,
     _get_shop_sales_tax_context,
     _is_customer_taxable,
     align_totals_with_labors,
@@ -239,7 +240,8 @@ def _labors_and_totals(shop_db, shop, wo, rows, *, data, taxable_from_request: b
         is_taxable = existing.get("is_taxable")
         if is_taxable is None:
             is_taxable = _is_customer_taxable(shop_db, wo.get("customer_id"))
-    totals = _apply_sales_tax_to_totals(totals, rate, bool(is_taxable))
+    # Скидку эти редакторы не меняют — переносится та, что стоит на WO.
+    totals = _apply_sales_tax_to_totals(carry_discount(totals, existing), rate, bool(is_taxable))
     return labors, totals
 
 

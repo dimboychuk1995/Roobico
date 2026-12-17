@@ -162,7 +162,7 @@
   function buildSummaryHtml(summary, tab) {
     var layouts = {
       "sales_summary": [
-        ["revenue_total", "labor_total", "parts_total", "parts_cost_total", "sales_tax_total"],
+        ["revenue_total", "labor_total", "parts_total", "parts_cost_total", "sales_tax_total", "discount_total"],
         ["orders_count", "avg_ticket", "invoiced_hours"]
       ],
       "payments_summary": [
@@ -387,7 +387,10 @@
   function buildTheadHtml(tab, opts) {
     opts = opts || {};
     if (tab === "sales_summary") {
-      return '<tr class="text-muted"><th>Customer</th><th class="text-end">Orders</th><th class="text-end">Labor</th><th class="text-end">Parts</th><th class="text-end">Parts Cost</th><th class="text-end">Tax</th><th class="text-end">Hours</th><th class="text-end">Revenue</th></tr>';
+      // Discount — только когда за период давали скидки (ключ есть в summary).
+      return '<tr class="text-muted"><th>Customer</th><th class="text-end">Orders</th><th class="text-end">Labor</th><th class="text-end">Parts</th><th class="text-end">Parts Cost</th><th class="text-end">Tax</th>' +
+        (opts.hasDiscount ? '<th class="text-end">Discount</th>' : '') +
+        '<th class="text-end">Hours</th><th class="text-end">Revenue</th></tr>';
     }
     if (tab === "payments_summary") {
       return '<tr class="text-muted"><th>Customer</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr>';
@@ -418,6 +421,7 @@
         '<td class="text-end">$' + fmtMoney(row.parts_total) + '</td>' +
         '<td class="text-end">$' + fmtMoney(row.parts_cost_total) + '</td>' +
         '<td class="text-end">$' + fmtMoney(row.sales_tax_total) + '</td>' +
+        (opts.hasDiscount ? '<td class="text-end">-$' + fmtMoney(row.discount_total) + '</td>' : '') +
         '<td class="text-end">' + fmtHours(row.invoiced_hours) + ' hrs</td>' +
         '<td class="text-end fw-semibold">$' + fmtMoney(row.grand_total) + '</td></tr>';
     }
@@ -572,7 +576,8 @@
         var rows = rd.rows || [];
         if (rows.length) {
           var rowOpts = {
-            hasUattend: !!(rd.summary && rd.summary.hasOwnProperty("total_uattend_hours"))
+            hasUattend: !!(rd.summary && rd.summary.hasOwnProperty("total_uattend_hours")),
+            hasDiscount: !!(rd.summary && rd.summary.hasOwnProperty("discount_total"))
           };
           thead.innerHTML = buildTheadHtml(tab, rowOpts);
           var rowsHtml = "";

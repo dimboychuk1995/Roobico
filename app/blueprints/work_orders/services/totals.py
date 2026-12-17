@@ -80,6 +80,112 @@ def _is_customer_taxable(shop_db, customer_id: ObjectId | None) -> bool:
     return bool(customer.get("taxable", False))
 
 
+# ── Скидка на work order ────────────────────────────────────────────────
+#
+# Одна скидка на весь WO. В `totals` лежат:
+#   discount_type   — "amount" (сумма в долларах) | "percent" (процент);
+#   discount_value  — что ввёл пользователь (50.00 или 10.0);
+#   discount_total  — сколько долларов реально снято (0, если скидки нет);
+#   discount_taxable_total — доля скидки, пришедшаяся на облагаемую налогом
+#                     часть (запчасти + облагаемый misc): налог считается с
+#                     уменьшенной на неё базы.
+# Остальные суммы (`labor_total`, `parts_total`, блоки `labors[]`) остаются
+# ДО скидки: скидка — отдельная строка перед налогом, а
+#   grand_total = labor_total + parts_total − discount_total + sales_tax_total.
+# Без скидки все четыре поля нулевые и формулы совпадают с прежними.
+DISCOUNT_AMOUNT = "amount"
+DISCOUNT_PERCENT = "percent"
+DISCOUNT_TYPES = (DISCOUNT_AMOUNT, DISCOUNT_PERCENT)
+
+
+def normalize_discount_input(raw_type, raw_value) -> tuple:
+    """
+    Скидка, как её задал пользователь: (тип, значение). Мусор, пустое и
+    отрицательное → 0 (скидки нет); процент — не больше 100.
+    """
+    kind = str(raw_type or "").strip().lower()
+    if kind not in DISCOUNT_TYPES:
+        kind = DISCOUNT_AMOUNT
+    value = f64(raw_value)
+    # value != value — NaN. «Скидки нет» всегда в одном виде (amount, 0):
+    # определения сравниваются при слиянии правок двух вкладок.
+    if value is None or value != value or value <= 0 or value == float("inf"):
+        return DISCOUNT_AMOUNT, 0.0
+    if kind == DISCOUNT_PERCENT:
+        value = min(value, 100.0)
+    value = round2(value)
+    if value <= 0:
+        return DISCOUNT_AMOUNT, 0.0
+    return kind, value
+
+
+def discount_input(totals) -> dict:
+    """Только определение скидки (тип + значение) из totals — чтобы перенести
+    его в другие totals (сохранение без права на скидку, пересчёт сервером)."""
+    src = totals if isinstance(totals, dict) else {}
+    kind, value = normalize_discount_input(src.get("discount_type"), src.get("discount_value"))
+    return {"discount_type": kind, "discount_value": value}
+
+
+def carry_discount(totals: dict, stored_totals) -> dict:
+    """
+    Тоталы, собранные сервером с нуля (сохранение механика и мобильного
+    редактора, пересчёт часов таймера, transfer), получают скидку, которая
+    уже стоит на WO: такие пути скидку не меняют, но и терять её не должны.
+    Сумма скидки пересчитается для новых сумм в _apply_sales_tax_to_totals.
+    """
+    out = dict(totals or {})
+    out.update(discount_input(stored_totals))
+    return out
+
+
+def discount_base(totals) -> float:
+    """
+    На что действует скидка: работа + shop supply + запчасти + misc.
+
+    Коры в базу не входят: это залог, который клиенту возвращают полной
+    суммой, — скидка на него стала бы подарком при возврате кора. Налог в
+    базу тоже не входит: он считается уже после скидки.
+    """
+    src = totals if isinstance(totals, dict) else {}
+    base = round2(src.get("labor_total")) + round2(src.get("parts_total")) - round2(src.get("core_total"))
+    return max(0.0, round2(base))
+
+
+def resolve_discount(totals) -> dict:
+    """
+    Определение скидки → сумма в долларах для ЭТИХ тоталов: процент берётся
+    от базы (discount_base), сумма не может превысить базу. Вызывается при
+    каждом пересчёте тоталов, поэтому процентная скидка следует за WO, а
+    фиксированная не уводит итог в минус, когда из WO убрали позиции.
+    """
+    spec = discount_input(totals)
+    base = discount_base(totals)
+    value = spec["discount_value"]
+    if value <= 0 or base <= 0:
+        amount = 0.0
+    elif spec["discount_type"] == DISCOUNT_PERCENT:
+        amount = round2(base * value / 100.0)
+    else:
+        amount = min(round2(value), base)
+    spec["discount_total"] = round2(amount)
+    return spec
+
+
+def discount_taxable_share(discount_total, base, taxable_base) -> float:
+    """
+    Доля скидки, уменьшающая налоговую базу. Скидка — на весь WO, поэтому
+    делится между облагаемой частью (запчасти + облагаемый misc) и
+    необлагаемой (работа, shop supply) пропорционально их суммам.
+    """
+    discount_total = round2(discount_total)
+    base = round2(base)
+    taxable_base = min(round2(taxable_base), base)
+    if discount_total <= 0 or base <= 0 or taxable_base <= 0:
+        return 0.0
+    return min(round2(discount_total * (taxable_base / base)), taxable_base)
+
+
 def _apply_sales_tax_to_totals(totals: dict, tax_rate: float, is_taxable: bool) -> dict:
     src = normalize_totals_payload(totals or {})
 
@@ -92,13 +198,24 @@ def _apply_sales_tax_to_totals(totals: dict, tax_rate: float, is_taxable: bool) 
     except Exception:
         safe_tax_rate = 0.0
 
-    sales_tax_total = round2(parts_taxable_total * safe_tax_rate) if is_taxable else 0.0
+    # Скидка — до налога: налог берётся с облагаемой части за вычетом её
+    # доли скидки.
+    discount = resolve_discount(src)
+    discount_total = discount["discount_total"]
+    discount_taxable_total = discount_taxable_share(discount_total, discount_base(src), parts_taxable_total)
+
+    sales_tax_total = (
+        round2(round2(parts_taxable_total - discount_taxable_total) * safe_tax_rate) if is_taxable else 0.0
+    )
     grand_total = round2(
         round2(src.get("labor_total"))
         + round2(src.get("parts_total"))
+        - discount_total
         + sales_tax_total
     )
 
+    src.update(discount)
+    src["discount_taxable_total"] = discount_taxable_total
     src["parts_taxable_total"] = parts_taxable_total
     src["sales_tax_rate"] = round(safe_tax_rate + 1e-12, 6)
     src["sales_tax_total"] = sales_tax_total
@@ -130,6 +247,38 @@ def get_next_wo_number(shop_db, shop_id):
     # First call: seq=1, return 1000
     # Second call: seq=2, return 1001, etc
     return initial + seq - 1
+
+
+def largest_discount_amount(totals: dict, paid) -> float:
+    """
+    Наибольшая скидка в долларах, при которой итог этих тоталов (ставка и
+    флаг налога — из них же) не опускается ниже уже оплаченного `paid`.
+    Скидка уменьшает и налог, поэтому это не просто «итог минус оплачено»:
+    считаем оценку и подбираем границу по центу (округление налога).
+    """
+    src = totals if isinstance(totals, dict) else {}
+    rate = src.get("sales_tax_rate") or 0
+    is_taxable = bool(src.get("is_taxable"))
+    paid = round2(paid)
+    probe = dict(src, discount_type=DISCOUNT_AMOUNT, discount_value=0)
+    plain = _apply_sales_tax_to_totals(probe, rate, is_taxable)
+    room = round2(plain["grand_total"] - paid)
+    if room <= 0:
+        return 0.0
+    base = discount_base(plain)
+    taxable = min(round2(plain.get("parts_taxable_total")), base)
+    factor = 1.0
+    if is_taxable and base > 0:
+        factor += float(plain.get("sales_tax_rate") or 0) * taxable / base
+    guess = round2(room / factor)
+    for step in (0.02, 0.01, 0.0, -0.01, -0.02):
+        candidate = round2(guess + step)
+        if candidate <= 0:
+            continue
+        probe["discount_value"] = candidate
+        if round2(_apply_sales_tax_to_totals(probe, rate, is_taxable)["grand_total"]) >= paid:
+            return candidate
+    return max(0.0, round2(guess - 0.03))
 
 
 def normalize_parts_payload(raw_parts):
@@ -243,7 +392,26 @@ def normalize_totals_payload(raw):
 
     labor_total = round2(labor + shop_supply_total)
     parts_total = round2(parts + core_total + misc_total)
-    calculated_grand_total = round2(labor_total + parts_total)
+
+    # Сумму скидки всегда выводим из её определения (тип + значение) и
+    # текущих сумм — присланному discount_total не доверяем.
+    discount = resolve_discount(
+        {
+            "discount_type": src.get("discount_type"),
+            "discount_value": src.get("discount_value"),
+            "labor_total": labor_total,
+            "parts_total": parts_total,
+            "core_total": core_total,
+        }
+    )
+    discount_total = discount["discount_total"]
+    discount_taxable_total = discount_taxable_share(
+        discount_total,
+        discount_base({"labor_total": labor_total, "parts_total": parts_total, "core_total": core_total}),
+        parts_taxable_total,
+    )
+
+    calculated_grand_total = round2(labor_total + parts_total - discount_total)
     grand_total = round2(
         src.get("grand_total")
         if src.get("grand_total") is not None
@@ -260,6 +428,10 @@ def normalize_totals_payload(raw):
         "misc_taxable_total": misc_taxable_total,
         "cost_total": cost_total,
         "shop_supply_total": shop_supply_total,
+        "discount_type": discount["discount_type"],
+        "discount_value": discount["discount_value"],
+        "discount_total": discount_total,
+        "discount_taxable_total": discount_taxable_total,
         "parts_taxable_total": parts_taxable_total,
         "sales_tax_rate": sales_tax_rate,
         "sales_tax_total": sales_tax_total,
@@ -469,6 +641,15 @@ def align_totals_with_labors(totals: dict, labors: list) -> dict:
         src.get("parts_taxable_total") if src.get("parts_taxable_total") is not None else round2(parts_base_sum + misc_taxable_total)
     )
 
+    # Скидка пересчитывается под суммы, собранные из строк: процент следует
+    # за WO, фиксированная сумма не превышает базу.
+    discount_sums = {"labor_total": labor_total_sum, "parts_total": parts_total_sum, "core_total": core_sum}
+    discount = resolve_discount(dict(discount_sums, **discount_input(src)))
+    discount_total = discount["discount_total"]
+    discount_taxable_total = discount_taxable_share(
+        discount_total, discount_base(discount_sums), parts_taxable_total
+    )
+
     return {
         "labor": labor_base_sum,
         "labor_total": labor_total_sum,
@@ -479,11 +660,15 @@ def align_totals_with_labors(totals: dict, labors: list) -> dict:
         "misc_taxable_total": misc_taxable_total,
         "cost_total": parts_base_sum,
         "shop_supply_total": shop_supply_sum,
+        "discount_type": discount["discount_type"],
+        "discount_value": discount["discount_value"],
+        "discount_total": discount_total,
+        "discount_taxable_total": discount_taxable_total,
         "parts_taxable_total": parts_taxable_total,
         "sales_tax_rate": sales_tax_rate,
         "sales_tax_total": sales_tax_total,
         "is_taxable": is_taxable,
-        "grand_total": round2(labor_total_sum + parts_total_sum + sales_tax_total),
+        "grand_total": round2(labor_total_sum + parts_total_sum - discount_total + sales_tax_total),
         "labors": out_blocks,
     }
 

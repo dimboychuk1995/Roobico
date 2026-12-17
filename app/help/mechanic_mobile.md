@@ -335,6 +335,10 @@ checks each request itself and answers 403 if the key is missing.
   whole-WO "Send for approval". **AI scan** (managers only — hidden for
   mechanics) — photograph a paper work order and AI fills jobs/parts;
   "AI edit" polishes the issue description.
+- A work-order **discount** is given on the web only (Order Totals →
+  Discount). The app shows it to managers as a "Discount" line in the work
+  order's Totals and keeps it when the work order is edited in the app;
+  mechanics never see it.
 - **Editing a work order on the phone (managers)** is merged with what the
   mechanics do meanwhile, like on the web: their new jobs, parts, mechanic
   assignments and timer hours stay when you press Save. While nothing is

@@ -8,6 +8,10 @@
   // null = no manual override (supply is computed from labor * pct).
   // number = user-typed dollar value that takes precedence over the computed value.
   let shopSupplyManualOverride = null;
+  // Скидка на весь WO, как её ввёл пользователь: тип ("amount" — доллары,
+  // "percent" — процент) и значение. 0 = скидки нет.
+  let discountType = "amount";
+  let discountValue = 0;
   const APP_TIMEZONE = document.body?.dataset?.appTimezone || "UTC";
 
   function $(id) { return document.getElementById(id); }
@@ -903,6 +907,60 @@
     };
   }
 
+  // Скидка WO в долларах — зеркало сервера (services/totals.py:
+  // resolve_discount + discount_taxable_share). sums: laborTotal (с shop
+  // supply), partsTotal (с корами и misc), coreTotal, taxableBase (запчасти +
+  // облагаемый misc). База скидки — всё, кроме коров и налога; taxableShare
+  // — доля скидки, на которую уменьшается налоговая база.
+  function computeWoDiscount(kind, value, sums) {
+    // Как round2 сервера (round(n + 1e-12, 2)): половина цента — вверх.
+    const r2 = (n) => Math.round(((Number(n) || 0) + 1e-12) * 100) / 100;
+    const s = sums || {};
+    const base = Math.max(0, r2(r2(s.laborTotal) + r2(s.partsTotal) - r2(s.coreTotal)));
+    const isPercent = String(kind || "").toLowerCase() === "percent";
+    let v = Number(value);
+    if (!Number.isFinite(v) || v <= 0) v = 0;
+    if (isPercent) v = Math.min(v, 100);
+    v = r2(v);
+    let total = 0;
+    if (v > 0 && base > 0) total = isPercent ? r2(base * v / 100) : Math.min(v, base);
+    total = r2(total);
+    const taxableBase = Math.min(r2(s.taxableBase), base);
+    let taxableShare = 0;
+    if (total > 0 && base > 0 && taxableBase > 0) {
+      taxableShare = Math.min(r2(total * (taxableBase / base)), taxableBase);
+    }
+    return { type: (v > 0 && isPercent) ? "percent" : "amount", value: v, total, taxableShare };
+  }
+
+  function setDiscountState(kind, value) {
+    const v = toNum(value);
+    discountType = String(kind || "").toLowerCase() === "percent" ? "percent" : "amount";
+    discountValue = (Number.isFinite(v) && v > 0)
+      ? round2(discountType === "percent" ? Math.min(v, 100) : v)
+      : 0;
+  }
+
+  // Чип скидки в Order Totals: сумма скидки и подпись. Без права на скидку
+  // полей ввода нет (шаблон их не рисует) — чип виден, только если скидка есть.
+  function renderDiscountUi(total) {
+    const chip = $("discountChip");
+    if (!chip) return;
+    const amount = (Number.isFinite(total) && total > 0) ? round2(total) : 0;
+    const totalEl = $("discountGrandTotalDisplay");
+    if (totalEl) {
+      totalEl.textContent = amount > 0 ? `−$${money(amount)}` : "—";
+      totalEl.classList.toggle("wo-discount-amount", amount > 0);
+    }
+    const labelEl = $("discountLabel");
+    if (labelEl) {
+      labelEl.textContent = (amount > 0 && discountType === "percent")
+        ? `Discount (${String(round2(discountValue))}%)`
+        : "Discount";
+    }
+    if (!$("discountValueInput")) chip.classList.toggle("d-none", amount <= 0);
+  }
+
   function recalcAll(blocksContainer, pricing, laborRates, shopSupplyPct) {
     const blocks = Array.from(blocksContainer.querySelectorAll(".wo-labor"));
     let laborGrand = 0;
@@ -931,12 +989,19 @@
       : 0;
     const hasOverride = Number.isFinite(shopSupplyManualOverride) && shopSupplyManualOverride >= 0;
     supplyGrand = hasOverride ? round2(shopSupplyManualOverride) : supplyGrandCalculated;
-    const salesTaxGrand = (currentCustomerTaxable && Number.isFinite(currentSalesTaxRate) && currentSalesTaxRate > 0)
-      ? round2((partsGrand + miscTaxableGrand) * currentSalesTaxRate)
-      : 0;
     const partsGrandTotal = round2(partsGrand + coreGrand + miscGrand);
     const laborGrandTotal = round2(laborGrand + supplyGrand);
-    grand = round2(grand + supplyGrand + salesTaxGrand);
+    // Скидка — до налога: налог берётся с облагаемой части минус её доля скидки.
+    const discount = computeWoDiscount(discountType, discountValue, {
+      laborTotal: laborGrandTotal,
+      partsTotal: partsGrandTotal,
+      coreTotal: coreGrand,
+      taxableBase: partsGrand + miscTaxableGrand,
+    });
+    const salesTaxGrand = (currentCustomerTaxable && Number.isFinite(currentSalesTaxRate) && currentSalesTaxRate > 0)
+      ? round2(round2(partsGrand + miscTaxableGrand - discount.taxableShare) * currentSalesTaxRate)
+      : 0;
+    grand = round2(grand + supplyGrand - discount.total + salesTaxGrand);
     supplyGrand = round2(supplyGrand);
     grand = round2(grand);
 
@@ -977,6 +1042,8 @@
       supplyGrandInput.value = money(round2(supplyGrand));
     }
     if (supplyResetBtn) supplyResetBtn.style.display = hasOverride ? "" : "none";
+
+    renderDiscountUi(blocks.length ? discount.total : 0);
 
     const grandEl = $("grandTotalDisplay");
     if (grandEl) grandEl.textContent = blocks.length ? `$${money(grand)}` : "—";
@@ -1071,8 +1138,16 @@
 
     const laborTotalSum = round2(laborBaseSum + supplySum);
     const partsTotalSum = round2(partsBaseSum + coreSum + miscSum);
+    // Скидку сервер пересчитывает сам из типа и значения (и принимает её
+    // только у пользователя с правом на скидку) — сумма здесь для итога формы.
+    const discount = computeWoDiscount(discountType, discountValue, {
+      laborTotal: laborTotalSum,
+      partsTotal: partsTotalSum,
+      coreTotal: coreSum,
+      taxableBase: partsBaseSum + miscTaxableSum,
+    });
     const salesTaxSum = (currentCustomerTaxable && Number.isFinite(currentSalesTaxRate) && currentSalesTaxRate > 0)
-      ? round2((partsBaseSum + miscTaxableSum) * currentSalesTaxRate)
+      ? round2(round2(partsBaseSum + miscTaxableSum - discount.taxableShare) * currentSalesTaxRate)
       : 0;
 
     return {
@@ -1089,7 +1164,13 @@
       sales_tax_rate: Number.isFinite(currentSalesTaxRate) ? Number(currentSalesTaxRate.toFixed(6)) : 0,
       sales_tax_total: salesTaxSum,
       is_taxable: !!currentCustomerTaxable,
-      grand_total: round2(grandFinal > 0 ? grandFinal : (laborTotalSum + partsTotalSum + salesTaxSum)),
+      discount_type: discount.type,
+      discount_value: discount.value,
+      discount_total: discount.total,
+      // Со скидкой итог может быть нулевым («—» в UI нулю не равен) — считаем явно.
+      grand_total: discount.total > 0
+        ? round2(laborTotalSum + partsTotalSum - discount.total + salesTaxSum)
+        : round2(grandFinal > 0 ? grandFinal : (laborTotalSum + partsTotalSum + salesTaxSum)),
       labors: outBlocks,
     };
   }
@@ -1174,8 +1255,10 @@
     const partsGrandTotal = (Number.isFinite(partsGrandBase) || Number.isFinite(coreGrand) || Number.isFinite(miscGrand))
       ? round2((Number.isFinite(partsGrandBase) ? partsGrandBase : 0) + (Number.isFinite(coreGrand) ? coreGrand : 0) + (Number.isFinite(miscGrand) ? miscGrand : 0))
       : null;
+    const discountStored = toNum(totals.discount_total);
+    const discountGrand = (Number.isFinite(discountStored) && discountStored > 0) ? round2(discountStored) : 0;
     const calculatedGrand = (Number.isFinite(laborGrandTotal) && Number.isFinite(partsGrandTotal))
-      ? round2(laborGrandTotal + partsGrandTotal + (Number.isFinite(salesTaxGrand) ? salesTaxGrand : 0))
+      ? round2(laborGrandTotal + partsGrandTotal - discountGrand + (Number.isFinite(salesTaxGrand) ? salesTaxGrand : 0))
       : null;
 
     const laborGrandEl = $("laborGrandTotalDisplay");
@@ -1220,6 +1303,8 @@
       supplyGrandInput.value = money(round2(Number.isFinite(supplyGrand) ? supplyGrand : 0));
     }
     if (supplyResetBtn) supplyResetBtn.style.display = hasOverride ? "" : "none";
+
+    renderDiscountUi(discountGrand);
 
     const grandEl = $("grandTotalDisplay");
     if (grandEl) {
@@ -5182,10 +5267,13 @@
         const notes = Array.isArray(resp?.merge_notes) ? resp.merge_notes : [];
         const warnings = Array.isArray(resp?.warnings) ? resp.warnings : [];
         const summary = { title: savedMsg, notes, warnings, merged: !!(resp && resp.merged_foreign) };
+        // Скидка закрыла остаток WO с платежами — сервер пометил его paid:
+        // страница перечитывается, чтобы показать оплату и замок.
+        const paidBySave = workOrderStatus === "paid";
         const action = afterSaveAction({
           merged: summary.merged,
           editedDuringSave,
-          reloadAfter: !!(reloadIf && reloadIf(workOrderStatus)),
+          reloadAfter: paidBySave || !!(reloadIf && reloadIf(workOrderStatus)),
         });
 
         if (action === "reload") {
@@ -6471,6 +6559,32 @@
         shopSupplyManualOverride = null;
         recalcAll(blocksContainer, pricing, laborRates, shopSupplyPct);
       });
+    }
+
+    // Скидка: у сохранённого WO — из снимка тоталов (до первого пересчёта).
+    // Полей ввода нет у пользователя без права на скидку — он видит только
+    // уже стоящую скидку, а сервер его форме скидку менять не даёт.
+    if (isCreated && totalsSnapshot) {
+      setDiscountState(totalsSnapshot.discount_type, totalsSnapshot.discount_value);
+    }
+    const discountTypeSelect = $("discountTypeSelect");
+    const discountValueInput = $("discountValueInput");
+    if (discountTypeSelect && discountValueInput) {
+      const showDiscountValue = () => {
+        discountValueInput.value = discountValue > 0
+          ? (discountType === "percent" ? String(discountValue) : money(discountValue))
+          : "";
+      };
+      discountTypeSelect.value = discountType;
+      showDiscountValue();
+      const onDiscountEdit = () => {
+        setDiscountState(discountTypeSelect.value, discountValueInput.value);
+        recalcAll(blocksContainer, pricing, laborRates, shopSupplyPct);
+      };
+      discountValueInput.addEventListener("input", onDiscountEdit);
+      discountTypeSelect.addEventListener("change", onDiscountEdit);
+      // Пустое поле = скидки нет; мусор и отрицательное стираются.
+      discountValueInput.addEventListener("blur", showDiscountValue);
     }
 
     recalcAll(blocksContainer, pricing, laborRates, shopSupplyPct);

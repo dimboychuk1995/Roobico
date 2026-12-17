@@ -123,6 +123,9 @@
           {% if t.misc_total > 0 %}
           <tr><td style="padding:6px 16px;color:#555;">Misc Charges</td><td style="padding:6px 16px;text-align:right;font-weight:600;">${{ "%.2f"|format(t.misc_total) }}</td></tr>
           {% endif %}
+          {% if t.discount_total and t.discount_total > 0 %}
+          <tr><td style="padding:6px 16px;color:#555;">{{ t.discount_label or 'Discount' }}</td><td style="padding:6px 16px;text-align:right;font-weight:600;">-${{ "%.2f"|format(t.discount_total) }}</td></tr>
+          {% endif %}
           {% if t.sales_tax_total > 0 %}
           <tr><td style="padding:6px 16px;color:#555;">Sales Tax</td><td style="padding:6px 16px;text-align:right;font-weight:600;">${{ "%.2f"|format(t.sales_tax_total) }}</td></tr>
           {% endif %}

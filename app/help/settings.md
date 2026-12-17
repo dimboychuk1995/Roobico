@@ -238,6 +238,18 @@ accidental starts). Owner always has it; for tenants created after this
 feature the Manager and General manager roles include it by default. For
 existing custom or manager roles tick it manually in Roles & Permissions.
 
+**"Give discounts on work orders & estimates"**
+(work_orders.apply_discount) unlocks the **Discount** box in a work order's
+Order Totals (a dollar or percent discount on the whole work order — see
+the work orders doc, "Tax and totals"). Without it a user can still edit
+and save the work order, but cannot add, change or remove a discount: the
+box is hidden (or read-only when a discount is already set) and the server
+keeps the existing discount whatever the form sends; a work order such a
+user creates has no discount. Owner always has it; for tenants created
+after this feature the Manager and General manager roles include it by
+default. For existing manager or custom roles tick it in Roles &
+Permissions → Work Orders group. Mechanics never see or change discounts.
+
 **"Edit / delete customer contacts in email dialogs"**
 (work_orders.manage_email_contacts) controls the pencil/trash icons next to
 contacts in the WO email dialogs (send work order, payment receipt,

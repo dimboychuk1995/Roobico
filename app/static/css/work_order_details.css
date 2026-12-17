@@ -179,6 +179,29 @@
   .wo-totals-chip.wo-grand-total strong {
     font-size: 1.1rem;
   }
+  /* Discount chip: amount taken off + entry ($ / % and value) */
+  .wo-totals-chip strong.wo-discount-amount {
+    color: #b42318;
+  }
+  .wo-discount-entry {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.25rem;
+    margin-top: 0.15rem;
+  }
+  .wo-discount-entry .form-select {
+    width: auto;
+    min-width: 3.5rem;
+    height: auto;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .wo-discount-entry .form-control {
+    width: 90px;
+    height: auto;
+    padding: 0 4px;
+  }
 
   /* Labor card override */
   .wo-labor.card {

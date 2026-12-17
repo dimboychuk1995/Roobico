@@ -140,6 +140,8 @@ _COST_KEYS = {
     "labor_total", "labor_full_total", "parts_total", "core_total", "misc_total",
     "shop_supply_total", "parts_taxable_total", "misc_taxable_total",
     "fees", "fee", "discount", "discounts",
+    # скидка на WO (лежит внутри totals, который вырезается целиком)
+    "discount_type", "discount_value", "discount_total", "discount_taxable_total",
     "hourly_rate", "rate", "margin", "markup", "shop_supplies",
     "supply_fee", "core_charge", "core_charges", "misc_charge",
     # строка запчасти WO: JSON-строка misc-позиций, внутри — их цены

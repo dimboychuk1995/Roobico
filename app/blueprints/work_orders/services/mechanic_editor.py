@@ -542,6 +542,7 @@ def _refresh_time_derived_attempt(shop_db, shop, wo_id, mechanics_by_id):
     from app.blueprints.work_orders.services.mobile_editor import compute_labors_and_totals
     from app.blueprints.work_orders.services.totals import (
         _apply_sales_tax_to_totals,
+        carry_discount,
         _get_shop_sales_tax_context,
         _is_customer_taxable,
         align_totals_with_labors,
@@ -617,7 +618,8 @@ def _refresh_time_derived_attempt(shop_db, shop, wo_id, mechanics_by_id):
     is_taxable = totals_doc.get("is_taxable")
     if is_taxable is None:
         is_taxable = _is_customer_taxable(shop_db, wo.get("customer_id"))
-    totals = _apply_sales_tax_to_totals(totals, locked_tax_rate, bool(is_taxable))
+    # Скидка WO переносится как есть (процентная пересчитается от новых сумм).
+    totals = _apply_sales_tax_to_totals(carry_discount(totals, totals_doc), locked_tax_rate, bool(is_taxable))
 
     res = shop_db.work_orders.update_one(
         {
@@ -649,6 +651,7 @@ def reprice_wo_for_customer(shop_db, shop, wo: dict, customer_id) -> dict:
     from app.blueprints.work_orders.services.mobile_editor import compute_labors_and_totals
     from app.blueprints.work_orders.services.totals import (
         _apply_sales_tax_to_totals,
+        carry_discount,
         _get_shop_sales_tax_context,
         _is_customer_taxable,
         align_totals_with_labors,
@@ -702,8 +705,9 @@ def reprice_wo_for_customer(shop_db, shop, wo: dict, customer_id) -> dict:
     locked_tax_rate = totals_doc.get("sales_tax_rate")
     if locked_tax_rate is None:
         locked_tax_rate = _get_shop_sales_tax_context(shop, shop_db).get("rate") or 0
+    # Скидка остаётся на WO: transfer меняет клиента, а не договорённость о цене.
     totals = _apply_sales_tax_to_totals(
-        totals, locked_tax_rate, _is_customer_taxable(shop_db, customer_id)
+        carry_discount(totals, totals_doc), locked_tax_rate, _is_customer_taxable(shop_db, customer_id)
     )
     return {"labors": labors, "totals": totals}
 

@@ -148,6 +148,12 @@
             <td style="text-align:right;padding:10px 0 0;color:#888;">${{ "%.2f"|format(t.shop_supply_total) }}</td>
           </tr>
           {% endif %}
+          {% if t.discount_total and t.discount_total > 0 %}
+          <tr>
+            <td style="padding:10px 0 0;color:#888;">{{ t.discount_label or 'Discount' }}</td>
+            <td style="text-align:right;padding:10px 0 0;color:#888;">-${{ "%.2f"|format(t.discount_total) }}</td>
+          </tr>
+          {% endif %}
           {% if t.sales_tax_total > 0 %}
           <tr>
             <td style="padding:10px 0 0;color:#888;">Sales tax</td>

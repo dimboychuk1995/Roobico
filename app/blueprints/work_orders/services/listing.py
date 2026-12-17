@@ -59,6 +59,7 @@ def get_work_orders_totals(shop_db, query: dict):
                 "_labor": {"$ifNull": ["$totals.labor_total", {"$ifNull": ["$labor_total", 0]}]},
                 "_parts": {"$ifNull": ["$totals.parts_total", {"$ifNull": ["$parts_total", 0]}]},
                 "_tax": {"$ifNull": ["$totals.sales_tax_total", {"$ifNull": ["$sales_tax_total", 0]}]},
+                "_discount": {"$ifNull": ["$totals.discount_total", 0]},
                 "_paid": {"$ifNull": [{"$arrayElemAt": ["$_pay.paid", 0]}, 0]},
             }
         },
@@ -76,6 +77,7 @@ def get_work_orders_totals(shop_db, query: dict):
                 "labor_total": {"$sum": "$_labor"},
                 "parts_total": {"$sum": "$_parts"},
                 "sales_tax_total": {"$sum": "$_tax"},
+                "discount_total": {"$sum": "$_discount"},
                 "grand_total": {"$sum": "$_grand"},
                 "paid_total": {"$sum": "$_paidc"},
                 "unpaid_total": {"$sum": "$_unpaid"},
@@ -89,6 +91,7 @@ def get_work_orders_totals(shop_db, query: dict):
             "labor_total": 0.0,
             "parts_total": 0.0,
             "sales_tax_total": 0.0,
+            "discount_total": 0.0,
             "grand_total": 0.0,
             "paid_total": 0.0,
             "unpaid_total": 0.0,
@@ -99,6 +102,8 @@ def get_work_orders_totals(shop_db, query: dict):
         "labor_total": round2(row.get("labor_total") or 0),
         "parts_total": round2(row.get("parts_total") or 0),
         "sales_tax_total": round2(row.get("sales_tax_total") or 0),
+        # Скидки на WO: Labor + Parts + Tax − Discount = Total.
+        "discount_total": round2(row.get("discount_total") or 0),
         "grand_total": round2(row.get("grand_total") or 0),
         "paid_total": round2(row.get("paid_total") or 0),
         "unpaid_total": round2(row.get("unpaid_total") or 0),
@@ -424,6 +429,7 @@ def _build_work_order_items(shop_db, shop_id: ObjectId, rows: list) -> list:
         labor_total = round2(totals.get("labor_total") if totals.get("labor_total") is not None else x.get("labor_total"))
         parts_total = round2(totals.get("parts_total") if totals.get("parts_total") is not None else x.get("parts_total"))
         sales_tax_total = round2(totals.get("sales_tax_total") if totals.get("sales_tax_total") is not None else x.get("sales_tax_total"))
+        discount_total = round2(totals.get("discount_total") or 0)
         grand_total = round2(totals.get("grand_total") if totals.get("grand_total") is not None else x.get("grand_total"))
 
         status = (x.get("status") or "open").strip().lower()
@@ -442,6 +448,7 @@ def _build_work_order_items(shop_db, shop_id: ObjectId, rows: list) -> list:
                 "labor_total": labor_total,
                 "parts_total": parts_total,
                 "sales_tax_total": sales_tax_total,
+                "discount_total": discount_total,
                 "grand_total": grand_total,
                 "paid_amount": paid_amount,
                 "balance": balance,
@@ -561,6 +568,7 @@ def get_estimates_list(
         labor_total = round2(totals.get("labor_total") if totals.get("labor_total") is not None else x.get("labor_total"))
         parts_total = round2(totals.get("parts_total") if totals.get("parts_total") is not None else x.get("parts_total"))
         sales_tax_total = round2(totals.get("sales_tax_total") if totals.get("sales_tax_total") is not None else x.get("sales_tax_total"))
+        discount_total = round2(totals.get("discount_total") or 0)
         grand_total = round2(totals.get("grand_total") if totals.get("grand_total") is not None else x.get("grand_total"))
 
         status = (x.get("status") or "estimate").strip().lower()
@@ -577,6 +585,7 @@ def get_estimates_list(
                 "labor_total": labor_total,
                 "parts_total": parts_total,
                 "sales_tax_total": sales_tax_total,
+                "discount_total": discount_total,
                 "grand_total": grand_total,
                 "status": status,
             }

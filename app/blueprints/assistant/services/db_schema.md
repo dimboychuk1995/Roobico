@@ -35,9 +35,17 @@ note here), assigned_mechanics: [{user_id, name, percent}]}, parts:
 misc_charge, one_time_part, unit (unit-of-measure key copied from the part
 when it was added, e.g. "gallon"; absent = "each")}]}`.
 `totals: dict` — money rollup: `{labor_total, parts_total, core_total,
-misc_total, cost_total, shop_supply_total, sales_tax_rate, sales_tax_total,
-grand_total, is_taxable}`. Unpaid balance = grand_total minus sum of active
-work_order_payments for the WO.
+misc_total, cost_total, shop_supply_total, discount_type, discount_value,
+discount_total, sales_tax_rate, sales_tax_total, grand_total, is_taxable}`.
+`labor_total` (labor + shop supply) and `parts_total` (parts + cores + misc)
+are BEFORE the discount. The WO discount: `discount_type` is "amount"
+(dollars) or "percent", `discount_value` is what the user typed (50 or 10),
+`discount_total` is the dollars taken off (0 = no discount; a WO has a
+discount when discount_total > 0). `grand_total` is already AFTER the
+discount: grand_total = labor_total + parts_total - discount_total +
+sales_tax_total — use grand_total for revenue, never re-add the parts.
+Unpaid balance = grand_total minus sum of active work_order_payments for
+the WO.
 Mechanic progress: `mechanic_done: bool` (every mechanic who worked on the
 WO pressed Done — the "Mechanic done" badge), `mechanic_done_marks:
 [{user_id, name, at}]` (who already pressed Done), `manager_confirmed:

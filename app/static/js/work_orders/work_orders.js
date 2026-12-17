@@ -860,8 +860,15 @@
         if (activatedTabId) {
           safeSetLocalStorage(WORK_ORDERS_ACTIVE_TAB_KEY, activatedTabId);
           const paneId = paneIdByTabId[activatedTabId];
-          if (paneId) {
-            window.location.hash = paneId;
+          if (paneId && window.location.hash !== "#" + paneId) {
+            // replaceState, а не location.hash: запись в hash создаёт
+            // запись истории на каждое переключение вкладки («Назад»
+            // листал бы вкладки) и popstate.
+            try {
+              window.history.replaceState(window.history.state, "", "#" + paneId);
+            } catch {
+              window.location.hash = paneId;
+            }
           }
         }
       });
@@ -872,7 +879,16 @@
 
   if (!body || body.dataset.workOrdersWindowHooksBound !== "1") {
     if (body) body.dataset.workOrdersWindowHooksBound = "1";
-    window.addEventListener("load", restoreSavedTab);
+    if (document.readyState === "complete") {
+      // Скрипт впервые подгружен мягкой навигацией: "load" уже был и не
+      // повторится. Без этого открывалась вкладка по умолчанию, а после
+      // первого же поиска страница перескакивала на сохранённую.
+      // Через таймер — чтобы файл сначала выполнился до конца (обработчики
+      // вкладок Payments/Estimates объявлены ниже).
+      window.setTimeout(restoreSavedTab, 0);
+    } else {
+      window.addEventListener("load", restoreSavedTab);
+    }
     window.addEventListener("roobico:content-replaced", function () {
       paymentsLoaded = false;
       _paymentsCurrentPage = 1;
@@ -946,7 +962,12 @@
             '<td class="text-end">$' + _money(e.labor_total) + '</td>' +
             '<td class="text-end">$' + _money(e.parts_total) + '</td>' +
             '<td class="text-end">$' + _money(e.sales_tax_total) + '</td>' +
-            '<td class="text-end fw-semibold">$' + _money(e.grand_total) + '</td>' +
+            '<td class="text-end fw-semibold">$' + _money(e.grand_total) +
+              // Скидка уже вычтена из Total.
+              (Number(e.discount_total) > 0
+                ? '<div class="small fw-normal text-muted text-nowrap">incl. -$' + _money(e.discount_total) + ' discount</div>'
+                : '') +
+            '</td>' +
             '<td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/work_orders/details?work_order_id=' + _esc(e.id) + '" target="_blank" rel="noopener noreferrer">Edit</a></td>';
           tbody.appendChild(tr);
         });

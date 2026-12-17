@@ -148,6 +148,7 @@
           {% endfor %}
           {# Суммы блоков выше — без shop supply; supply и налог (уровень WO) — по одной строке перед Grand total. #}
           {% if ctx.t.shop_supply_total > 0 %}<div class="text-end text-muted">Shop supply: ${{ "%.2f"|format(ctx.t.shop_supply_total) }}</div>{% endif %}
+          {% if ctx.t.discount_total and ctx.t.discount_total > 0 %}<div class="text-end text-muted">{{ ctx.t.discount_label or 'Discount' }}: -${{ "%.2f"|format(ctx.t.discount_total) }}</div>{% endif %}
           {% if ctx.t.sales_tax_total > 0 %}<div class="text-end text-muted">Sales tax: ${{ "%.2f"|format(ctx.t.sales_tax_total) }}</div>{% endif %}
           <div class="text-end fs-5 fw-bold">Grand total: ${{ "%.2f"|format(ctx.t.grand_total) }}</div>
         {% endif %}

@@ -357,6 +357,9 @@ function ManagerWoScreen() {
         {t.shop_supply_total > 0 ? <KV label="Shop supply" value={money(t.shop_supply_total)} /> : null}
         {t.misc_total > 0 ? <KV label="Misc" value={money(t.misc_total)} /> : null}
         {t.core_total > 0 ? <KV label="Cores" value={money(t.core_total)} /> : null}
+        {(t.discount_total ?? 0) > 0 ? (
+          <KV label={t.discount_label || "Discount"} value={`-${money(t.discount_total ?? 0)}`} />
+        ) : null}
         {t.sales_tax_total > 0 ? <KV label="Tax" value={money(t.sales_tax_total)} /> : null}
         <View style={[styles.grandRow, { borderTopColor: theme.border }]}>
           <Text style={[styles.grandLabel, { color: theme.text }]}>Grand total</Text>

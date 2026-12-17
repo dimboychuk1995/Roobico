@@ -23,7 +23,13 @@ WO): каждую надбавку — shop supply, коры, misc, налог �
 - `t.parts_total` — ТОЛЬКО запчасти (без коров и misc): `t.core_total` и
   `t.misc_total` печатаются своими строками; `t.parts_total_with_extras` —
   как в БД (`totals.parts_total` = запчасти + коры + misc) — для PDF, где
-  строки Core Charges / Misc скрыты дизайном и складываются обратно в Parts.
+  строки Core Charges / Misc скрыты дизайном и складываются обратно в Parts;
+- `t.discount_total` — скидка на весь WO (0, если её нет), `t.discount_label`
+  — её подпись («Discount» или «Discount (10%)»). Печатается ОДНОЙ строкой
+  со знаком минус после надбавок и перед Sales Tax: налог посчитан уже с
+  суммы после скидки, а строки Labor / Parts и суммы блоков остаются до
+  скидки. Строка не зависит от дизайна PDF — без неё колонка не сошлась бы
+  с Total.
 
 Legacy-документы (февраль–март 2026) хранят `labor_total` без ключа `labor`:
 там `labor_total` — это и есть работа БЕЗ supply (та же конвенция, что в
@@ -59,8 +65,10 @@ from app.blueprints.work_orders.services.payments import (
     _sum_active_work_order_payments,
 )
 from app.blueprints.work_orders.services.totals import (
+    DISCOUNT_PERCENT,
     _work_order_grand_total,
     _work_order_tax_total,
+    discount_input,
 )
 
 
@@ -313,6 +321,11 @@ def _build_wo_pdf_context(shop_db, shop, wo):
         parts_total_with_extras = round2(totals_doc.get("parts_total") or 0)
     else:
         parts_total_with_extras = round2(parts_only + core_total + misc_total)
+    discount = discount_input(totals_doc)
+    discount_total = round2(totals_doc.get("discount_total") or 0)
+    discount_label = "Discount"
+    if discount_total > 0 and discount["discount_type"] == DISCOUNT_PERCENT:
+        discount_label = f"Discount ({discount['discount_value']:g}%)"
     t = {
         # Клиенту: Labor — только работа; shop supply — отдельной строкой.
         "labor_total": labor_total_base,
@@ -325,6 +338,9 @@ def _build_wo_pdf_context(shop_db, shop, wo):
         "core_total": core_total,
         "shop_supply_total": shop_supply_total,
         "misc_total": misc_total,
+        # Скидка на весь WO — одной строкой перед налогом (0 — скидки нет).
+        "discount_total": discount_total,
+        "discount_label": discount_label,
         "sales_tax_total": round2(totals_doc.get("sales_tax_total") or 0),
         "grand_total": pay_summary["grand_total"],
         "paid_total": pay_summary["paid_amount"],
