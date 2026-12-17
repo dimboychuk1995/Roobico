@@ -218,6 +218,10 @@ def _normalize_extraction(result: dict) -> dict:
             continue
         if not normalized["part_number"] and not normalized["description"]:
             continue
+        # След сверки с текстом PDF (номер, который модель прочитала неверно
+        # и который заменён напечатанным) остаётся на письме для разбора.
+        if isinstance(item, dict) and item.get("part_number_note"):
+            normalized["part_number_note"] = str(item["part_number_note"])
         items.append(normalized)
     try:
         total = round(float(result.get("total") or 0), 2)

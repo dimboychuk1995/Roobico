@@ -162,6 +162,42 @@ price and the Shipped quantity, and ignores tax/freight/signature lines.
 Always review the lines; the order is created only when you click **Create
 order**.
 
+**Part numbers: copied from the document, not retyped.** How exact the part
+numbers are depends on what kind of file you gave the reader:
+
+- **A PDF made by the vendor's system** — the invoice the dealer emails you,
+  a PDF downloaded from a vendor portal. Such a file holds its text inside
+  (you can select a part number with the mouse in any PDF viewer). The reader
+  takes part numbers, document numbers, quantities and prices **straight
+  from that text, character for character**, and uses the picture of the
+  page only to understand the layout. After the AI answers, every part number
+  is checked against the file once more: a number that is printed nowhere in
+  the document is replaced by the one printed on that line. So a long number
+  like `20721859` cannot come out as `20728159`.
+- **A scan or a photo** — a paper invoice run through a copier/scanner, a
+  picture taken with the phone, a screenshot. There is no text inside, only a
+  picture, so the AI reads it by eye. To make small digits legible the page
+  is sent whole **and** as two zoomed halves. A clear sheet is read
+  correctly, but there is nothing to check the answer against — **look
+  through the part numbers of a scanned or photographed invoice** before
+  creating the order. A blurry, dark, skewed or crumpled page is the usual
+  reason for a wrong digit.
+
+Practical rules:
+
+- Have the choice between the PDF from the vendor's email and a photo of the
+  printout? Upload **the PDF** — it is the exact one.
+- Taking a photo: the whole sheet in the frame, flat, in good light, no
+  shadow of the phone, one invoice per photo.
+- A part name that takes two lines in the "part number" column (tires,
+  hardware without a catalog number) is kept as printed — the reader does
+  not shorten it to the first line.
+- A line's part number looks wrong? Fix it in the line before **Create &
+  Add** — the part is created with what the field says.
+
+The same engine reads the attachments of the email inbox (below), with the
+same rules.
+
 ## Orders from email (AI inbox, "Not confirmed" orders)
 
 Every location can have its **own private mailbox** that only the AI reads.
@@ -180,7 +216,10 @@ What happens with every email that arrives:
    itemized lines, the email IS an order and the lines are taken **from the
    PDF**, never from the text. If the PDF is a quote, a statement or a
    payment receipt, the email is NOT an order, even if the text sounds like
-   one. Only the first six pages of a PDF are read. The file type is
+   one. Part numbers come from the PDF's own text — a dealer's emailed
+   invoice is read exactly, a scanned attachment is read from the picture
+   (see "Part numbers: copied from the document" above). Only the first six
+   pages of a PDF are read. The file type is
    recognised by the file itself, not by how the sender labelled it — a
    `.PDF` that a dealer's system sends as a generic binary attachment is
    still read as a PDF. What is **not** read: other file types (Excel, Word,
@@ -270,6 +309,20 @@ Use it while you are getting used to the feature, then switch to automatic.
 - The list only shows what reached the mailbox. If nothing appears within a
   couple of minutes, the forwarding rule on the mail side is not active
   (Gmail requires confirming the forwarding address first).
+- **A part number on an email order does not match the invoice.** Open the
+  order → **Attachments** → the vendor's PDF, and compare. In the "Lines not
+  found in the parts catalog" table the part number is an editable field —
+  correct it there and only then press **Create & Add**. If the part was
+  already created with the wrong number: Parts → find it → **Edit** → fix
+  **Part number** → Save. An order line keeps the number it was added
+  with, so on the order that is still not confirmed remove that line and
+  add the corrected part again. Orders that arrived before mid-December
+  2026 were read from the picture of the page and can have two digits
+  swapped in a long number; since then a PDF from the vendor's system is
+  read from its text and the numbers are exact. **Reject** followed by
+  **Create order** on the same email in the Inbox history does not read the
+  PDF again — it uses the lines read the first time, so fix the numbers by
+  hand as described.
 
 ## Receiving
 

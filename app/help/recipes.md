@@ -316,6 +316,21 @@ list and save (or Confirm): the auto-created duplicate is deleted and the
 sender is remembered for the vendor you chose, so the next email from it
 matches straight away.
 
+**AI read a part number wrong on an invoice.** First check what the file
+is. A PDF the vendor's system made (text in it can be selected with the
+mouse) is read from its own text and the numbers are exact; a scan or a
+phone photo is a picture and is read by eye — there a wrong digit is
+possible, so compare the part numbers with the paper before creating the
+order. To fix one: in the AI Order Reader panel or in the "Lines not found
+in the parts catalog" table of an email order the part number is an
+editable field — correct it, then **Create & Add**. Part already created
+with the wrong number → Parts → **Edit** → fix **Part number** → Save; on
+an unconfirmed order remove the old line and add the part again. For the
+best result upload the vendor's original PDF instead of a photo of the
+printout; when a photo is all you have — whole sheet, flat, good light,
+one invoice per shot. Details: Parts Orders help → "Part numbers: copied
+from the document, not retyped".
+
 **Why can't I receive / pay an order?** It still has the **Not confirmed**
 badge (came from email). Confirm it first; unconfirmed orders are also
 excluded from vendor balances and dashboard purchases on purpose.

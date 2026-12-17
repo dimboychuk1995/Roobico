@@ -142,6 +142,14 @@ Roobico — мультитенантный SaaS для автосервисов 
     Fernet (`storage.py`), часы из `/reports/punch` парсит `uattend_hours.py`.
     Кэши в shop-базе: `uattend_punch_cache` (ответы API, TTL 15 мин) и
     `uattend_match_cache` (AI-матчинг сотрудников uAttend с внутренними юзерами).
+  - `invoice_parser.py` — AI-чтение инвойсов вендоров (AI Order Reader на
+    вебе и в мобилке, вложения ящика парт-ордеров). Номера партов модель с
+    картинки путает, поэтому у «цифрового» PDF в запрос идёт его родной
+    текст (`pdf_text_layer.py`) и каждый номер после ответа сверяется с ним
+    (`reconcile_part_numbers`); скан/фото идут целым листом + увеличенными
+    полосами. Модель — `DEFAULT_MODEL`, без деплоя меняется env
+    `INVOICE_PARSER_MODEL` (`gpt-4o` — прежняя). Правки промпта и модели
+    проверять на реальных инвойсах, а не на одном примере.
 - Мобильное приложение ходит в `/api/mobile/*` (`app/blueprints/mobile_api`);
   план и статус — `mobile/PLAN.md`.
 
