@@ -65,3 +65,26 @@
   height: 1.1rem;
   margin-right: .5rem;
 }
+
+/* Ссылки-кнопки портала (Clear search, Retry) — в его зелёном, не в синем Bootstrap. */
+.portal-wrap .btn-link { color: #145e33; }
+.portal-wrap .btn-link:hover,
+.portal-wrap .btn-link:focus { color: #0d4525; }
+
+/* Строка поиска над вкладками: ищет в открытой вкладке. */
+.portal-search { padding: .85rem 1rem 0; }
+
+/* Пока едет ответ на поиск, показанный список бледнеет, а не исчезает. */
+.portal-pane-busy { opacity: .55; transition: opacity .12s ease; }
+
+/* Unit #, который клиент задаёт сам: карандаш рядом с номером и поле правки. */
+.portal-unit-number-cell { white-space: nowrap; }
+.portal-unit-number-edit {
+  color: #145e33;
+  padding: 0 .25rem;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+.portal-unit-number-edit:hover,
+.portal-unit-number-edit:focus { color: #0d4525; }
+.portal-unit-number-form { min-width: 15rem; max-width: 20rem; flex-wrap: nowrap; }

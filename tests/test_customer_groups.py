@@ -477,7 +477,11 @@ def test_customers_list_filter_control_shows_its_state(client, grouped):
     assert re.search(rf'value="{fleet}" data-group-option checked', html)
     assert re.search(r'value="none" data-group-option checked', html)
     assert re.search(rf'value="{grouped["dealers"]["_id"]}" data-group-option >', html)
-    assert '<option value="exclude" selected>' in html
+    # режим — две кнопки, нажата «All except»
+    assert re.search(r'flex-fill active"\s+data-group-mode-option="exclude" aria-pressed="true"', html)
+    assert re.search(r'flex-fill"\s+data-group-mode-option="only" aria-pressed="false"', html)
+    assert re.search(r'flex-fill active"\s+data-group-mode-option="only" aria-pressed="true"', plain)
+    assert ">Show only</button>" in plain and ">All except</button>" in plain
     assert ">Reset</a>" in html  # включённый фильтр можно сбросить
     assert "No customers match these filters" not in html
 

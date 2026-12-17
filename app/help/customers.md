@@ -105,8 +105,11 @@ Work Orders page, and it appears **only when the shop has at least one
 group** — with no groups there is nothing to filter by, so the control is
 not drawn. Click **Groups**, then:
 
-1. In the dropdown at the top choose what to do with the ticked groups:
-   **"Show only ticked"** or **"Hide ticked"**.
+1. Choose what to do with the ticked groups with the two buttons at the
+   top of the menu: **"Show only"** (only customers of the ticked groups
+   stay) or **"All except"** (everyone stays except the ticked groups —
+   this is how a group is hidden). The line under the buttons says in
+   words what the chosen one does.
 2. Tick one or several groups. **"No group"** at the bottom of the list
    stands for the customers that are in no group.
 3. Press **Apply**. The list reloads in place, and the button now reads
@@ -117,7 +120,7 @@ not drawn. Click **Groups**, then:
 **Clear** in the same menu (or **Reset** next to the filters) removes the
 filter. It works together with the search box, the status filter and the
 pages of the list. On the Work Orders page a work order belongs to the
-group of its customer, so "Show only ticked: Fleet" leaves the work
+group of its customer, so "Show only" with Fleet ticked leaves the work
 orders, payments and estimates of Fleet customers and the totals count
 only them.
 
@@ -172,13 +175,51 @@ Header buttons: **"Back"**, **"Portal Link"**, **"Create Work Order"**.
   more emails → the customer gets a "Your Customer Portal" email. The link
   is valid **30 days** and auto-renews while in use; re-sending usually
   keeps the same link.
-- The portal is **read-only** ("This is a read-only customer portal. To make
-  changes, please contact the shop."). The customer sees tabs: **Work
-  Orders** (with totals, paid, balance; each opens a detailed view with a
-  Download PDF button), **Vehicles** (clicking one filters the other tabs;
-  per-vehicle **Recalls** check), **Payments**, **Authorizations** (history
-  of approvals/declines), **Maintenance Files** (quarterly maintenance PDF
-  per vehicle: pick Quarter + Year → Download PDF).
+- The customer sees tabs: **Work Orders** (with totals, paid, balance; each
+  opens a detailed view with a Download PDF button), **Vehicles** (clicking
+  one filters the other tabs; per-vehicle **Recalls** check), **Payments**,
+  **Authorizations** (history of approvals/declines), **Maintenance Files**
+  (quarterly maintenance PDF per vehicle: pick Quarter + Year → Download
+  PDF).
+- **Search.** One search box sits above the tabs and searches the tab that
+  is open, as the customer types (no button to press). The words stay when
+  the customer switches tabs, so "105" typed on Vehicles also narrows Work
+  Orders to that truck. What it looks at:
+  - **Work Orders** — the WO number ("8301" or "#8301"), the vehicle (unit
+    number, VIN, year, make, model, type), the job descriptions, part
+    numbers and part names, the status, the date as shown (03/05/2026, or
+    just 3/5) and the total ("528.35").
+  - **Vehicles** and **Maintenance Files** — unit number, VIN, year, make,
+    model, type.
+  - **Payments** — WO number, date, method, amount, note.
+  - **Authorizations** — WO number, whole WO / labor number, status, date,
+    comment.
+
+  Several words narrow the result — every word must be found ("volvo
+  brake" = brake jobs on the Volvo). Letter case does not matter, and unit
+  numbers and VINs are found without their dashes and spaces ("t105" finds
+  "T-105"). When nothing matches, the list says so (e.g. 'No vehicles match
+  "brake".') with a **Clear search** link; **Clear** next to the box does
+  the same. The search works together with the vehicle filter and with
+  **Show more**. A customer only ever searches their own records.
+- **Unit numbers — the one thing a customer can change.** On the
+  **Vehicles** tab every unit number has a pencil (a vehicle without a
+  number shows "Add"): click it → type the number → **Save** (or Enter;
+  Esc / Cancel leaves it as it was). The customer sees "Unit number saved."
+  and the new number shows at once in the shop too — on the unit, in work
+  orders, in every search and on the PDF. This is meant for fleets: the
+  shop often creates a truck from a VIN scan with no number, and the fleet
+  knows its own truck numbers. Rules: up to 30 characters; a vehicle that
+  has no VIN cannot be left without a number ("This vehicle has no VIN, so
+  it needs a unit number."); only active vehicles of that customer can be
+  changed. Every change is written to Reports → Activity Journal: source
+  "portal", user "<customer name> (customer portal)", with the old and the
+  new Unit #. The shop can always correct the number on the unit's Details
+  tab.
+- Everything else in the portal is **read-only** (the footer says "You can
+  set your own unit numbers on the Vehicles tab. Everything else here is
+  read-only — to change it, please contact the shop."): VIN, year, make,
+  model, mileage, contacts and work orders are changed by the shop.
 - Approving/declining work happens through the separate **authorization
   email link** (see the Work Orders doc), not through the portal — the
   portal only shows the history.

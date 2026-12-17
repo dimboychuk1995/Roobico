@@ -41,7 +41,10 @@
     </div>
   {% else %}
     <p class="text-muted mb-0">
-      {% if unit_label_filter %}No work orders for this vehicle.{% else %}No work orders yet.{% endif %}
+      {% if q %}
+        No work orders match “{{ q }}”{% if unit_label_filter %} for this vehicle{% endif %}.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline portal-clear-search-btn">Clear search</button>
+      {% elif unit_label_filter %}No work orders for this vehicle.{% else %}No work orders yet.{% endif %}
     </p>
   {% endif %}
 {% else %}

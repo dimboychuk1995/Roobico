@@ -183,7 +183,15 @@ def test_group_filter_applies_without_reloading_the_page(page, grouped):
     _wait_names(page, {"Alpha", "Bravo"})
 
     # скрыть Fleet и клиентов без группы
-    page.select_option(".app-main-col [data-group-mode]", "exclude", force=True)
+    # режим «все, кроме отмеченных» — кнопка, видная сразу (не скрытый селект)
+    assert page.inner_text(".app-main-col [data-group-mode-hint]").strip() == \
+        "Only customers of the ticked groups are shown."
+    _dom_click(page, '.app-main-col [data-group-mode-option="exclude"]')
+    assert page.inner_text(".app-main-col [data-group-mode-hint]").strip() == \
+        "Everyone is shown except the ticked groups."
+    assert "active" in page.get_attribute('.app-main-col [data-group-mode-option="exclude"]', "class")
+    assert "active" not in page.get_attribute('.app-main-col [data-group-mode-option="only"]', "class")
+    assert _query(page) == {"groups": fleet, "groups_mode": "only"}, "the mode button must not submit by itself"
     _tick(page, "none")
     _dom_click(page, ".app-main-col [data-group-apply]")
     _wait_names(page, {"Charlie"})
@@ -217,7 +225,7 @@ def test_group_filter_on_the_work_orders_list(page, grouped_wos):
     page.evaluate(
         """(value) => {
           var root = document.querySelector('#content-work-orders [data-group-filter]');
-          root.querySelector('[data-group-mode]').value = 'exclude';
+          root.querySelector('[data-group-mode-option="exclude"]').click();
           root.querySelector('[data-group-option][value="' + value + '"]').checked = true;
           root.querySelector('[data-group-apply]').click();
         }""",

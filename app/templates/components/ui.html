@@ -62,8 +62,9 @@
   Ставится внутрь GET-формы фильтров. В запрос уходят два скрытых поля:
   groups (id через запятую, "none" — без группы) и groups_mode
   (only | exclude); пока ничего не выбрано, оба disabled и в адрес не
-  попадают. Чекбоксы и селект режима без name — на форму не влияют, пока не
-  нажато Apply (обработчик — в public.js, data-group-filter).
+  попадают. Чекбоксы без name, режим — пара кнопок «Show only / All except»
+  (data-group-mode-option): на форму они не влияют, пока не нажато Apply
+  (обработчик — в public.js, data-group-filter).
 #}
 {% macro group_filter_control(gf) %}
 {% if gf %}
@@ -75,10 +76,19 @@
               data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
               title="Show only some customer groups, or hide them">{{ gf.label }}</button>
       <div class="dropdown-menu p-2 shadow-sm dropdown-menu-filter group-filter-menu">
-        <select class="form-select form-select-sm mb-2" data-group-mode aria-label="What to do with the ticked groups">
-          <option value="only" {% if gf.mode != 'exclude' %}selected{% endif %}>Show only ticked</option>
-          <option value="exclude" {% if gf.mode == 'exclude' %}selected{% endif %}>Hide ticked</option>
-        </select>
+        {# Режим — две кнопки, а не селект: «скрыть группу» должно быть видно сразу. #}
+        {% set gf_hint_only = "Only customers of the ticked groups are shown." %}
+        {% set gf_hint_exclude = "Everyone is shown except the ticked groups." %}
+        <div class="btn-group btn-group-sm d-flex" role="group" aria-label="What to do with the ticked groups" data-group-mode>
+          <button type="button" class="btn btn-outline-secondary flex-fill{% if gf.mode != 'exclude' %} active{% endif %}"
+                  data-group-mode-option="only" aria-pressed="{{ 'false' if gf.mode == 'exclude' else 'true' }}"
+                  title="{{ gf_hint_only }}">Show only</button>
+          <button type="button" class="btn btn-outline-secondary flex-fill{% if gf.mode == 'exclude' %} active{% endif %}"
+                  data-group-mode-option="exclude" aria-pressed="{{ 'true' if gf.mode == 'exclude' else 'false' }}"
+                  title="{{ gf_hint_exclude }}">All except</button>
+        </div>
+        <div class="form-text mt-1 mb-2" data-group-mode-hint
+             data-hint-only="{{ gf_hint_only }}" data-hint-exclude="{{ gf_hint_exclude }}">{{ gf_hint_exclude if gf.mode == 'exclude' else gf_hint_only }}</div>
         {% for g in gf.groups %}
         <label class="form-check py-1 mb-0">
           <input class="form-check-input" type="checkbox" value="{{ g.id }}" data-group-option {% if g.id in gf.selected %}checked{% endif %}>

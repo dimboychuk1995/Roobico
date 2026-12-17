@@ -1789,14 +1789,41 @@
 // components/ui.html). Галочки и режим внутри выпадающего меню ничего не
 // отправляют сами — запрос уходит по Apply / Clear: значения переносятся в
 // скрытые поля groups / groups_mode и форма отправляется (её подхватывает
-// живой поиск выше). Обработчик один на документ — подмену контента
+// живой поиск выше). Режим — две кнопки «Show only / All except»: нажатая
+// помечена классом active. Обработчик один на документ — подмену контента
 // переживает без перепривязки.
 (function () {
   "use strict";
 
+  function selectMode(root, mode) {
+    var options = root.querySelectorAll("[data-group-mode-option]");
+    for (var i = 0; i < options.length; i += 1) {
+      var on = options[i].getAttribute("data-group-mode-option") === mode;
+      options[i].classList.toggle("active", on);
+      options[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var hint = root.querySelector("[data-group-mode-hint]");
+    if (hint) {
+      hint.textContent = hint.getAttribute(mode === "exclude" ? "data-hint-exclude" : "data-hint-only") || "";
+    }
+  }
+
+  function currentMode(root) {
+    var active = root.querySelector("[data-group-mode-option].active");
+    return active && active.getAttribute("data-group-mode-option") === "exclude" ? "exclude" : "only";
+  }
+
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!target || !target.closest) return;
+
+    var modeButton = target.closest("[data-group-mode-option]");
+    if (modeButton) {
+      var modeRoot = modeButton.closest("[data-group-filter]");
+      if (modeRoot) selectMode(modeRoot, modeButton.getAttribute("data-group-mode-option"));
+      return;
+    }
+
     var button = target.closest("[data-group-apply], [data-group-clear]");
     if (!button) return;
     var root = button.closest("[data-group-filter]");
@@ -1813,14 +1840,13 @@
         tokens.push(String(options[i].value));
       }
     }
-    var modeSelect = root.querySelector("[data-group-mode]");
     var groupsInput = root.querySelector('input[name="groups"]');
     var modeInput = root.querySelector('input[name="groups_mode"]');
     if (!groupsInput || !modeInput) return;
 
     groupsInput.value = tokens.join(",");
     groupsInput.disabled = tokens.length === 0;
-    modeInput.value = modeSelect && modeSelect.value === "exclude" ? "exclude" : "only";
+    modeInput.value = currentMode(root);
     modeInput.disabled = tokens.length === 0;
 
     var toggle = root.querySelector('[data-bs-toggle="dropdown"]');

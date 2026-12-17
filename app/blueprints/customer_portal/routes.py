@@ -18,6 +18,8 @@ from flask import (
 from pymongo.errors import DuplicateKeyError
 
 from app.blueprints.customer_portal import customer_portal_bp
+from app.blueprints.customer_portal.services import search as portal_search
+from app.blueprints.customer_portal.services import units as portal_units
 from app.extensions import get_master_db, get_mongo_client
 from app.utils.auth import login_required
 from app.utils.email_sender import send_email
@@ -204,24 +206,35 @@ def _customer_display(customer):
     }
 
 
-def _list_customer_units(shop_db, customer_id):
+def _unit_row(u):
     from app.blueprints.work_orders.routes import unit_label
+    return {
+        "id": str(u["_id"]),
+        "label": unit_label(u),
+        "unit_number": str(u.get("unit_number") or "").strip(),
+        "year": str(u.get("year") or "").strip(),
+        "make": str(u.get("make") or "").strip(),
+        "model": str(u.get("model") or "").strip(),
+        "type": str(u.get("type") or "").strip(),
+        "vin": str(u.get("vin") or "").strip(),
+        "mileage": str(u.get("mileage") or "").strip(),
+    }
+
+
+def _list_customer_units(shop_db, customer_id, tokens=None):
+    """Active units of the customer; ``tokens`` — search words (see
+    services/search.py), all of them must match the unit."""
     rows = list(shop_db.units.find(
         {"customer_id": customer_id, "is_active": True}
     ).sort("unit_number", 1))
-    units = []
-    for u in rows:
-        units.append({
-            "id": str(u["_id"]),
-            "label": unit_label(u),
-            "unit_number": str(u.get("unit_number") or "").strip(),
-            "year": str(u.get("year") or "").strip(),
-            "make": str(u.get("make") or "").strip(),
-            "model": str(u.get("model") or "").strip(),
-            "vin": str(u.get("vin") or "").strip(),
-            "mileage": str(u.get("mileage") or "").strip(),
-        })
-    return units
+    return portal_search.filter_units([_unit_row(u) for u in rows], tokens or [])
+
+
+def _customer_unit_docs_for_search(shop_db, customer_id):
+    """Every unit of the customer (inactive too — their history stays in the
+    portal) with just the fields the search looks at."""
+    projection = {f: 1 for f in portal_search.UNIT_SEARCH_FIELDS}
+    return list(shop_db.units.find({"customer_id": customer_id}, projection))
 
 
 PORTAL_PAGE_SIZE = 30
@@ -239,7 +252,7 @@ def _customer_wo_numbers(shop_db, customer_id, unit_oid=None):
 
 
 def _list_customer_work_orders(shop_db, customer_id, unit_oid=None,
-                               limit=PORTAL_PAGE_SIZE, offset=0):
+                               limit=PORTAL_PAGE_SIZE, offset=0, tokens=None):
     from app.blueprints.work_orders.routes import (
         _sum_active_work_order_payments,
         _work_order_grand_total,
@@ -248,6 +261,9 @@ def _list_customer_work_orders(shop_db, customer_id, unit_oid=None,
     q = {"customer_id": customer_id, "is_active": True}
     if unit_oid:
         q["unit_id"] = unit_oid
+    if tokens:
+        q = {"$and": [q, portal_search.work_orders_filter(
+            tokens, _customer_unit_docs_for_search(shop_db, customer_id))]}
 
     cursor = (shop_db.work_orders.find(q)
               .sort([("work_order_date", -1), ("created_at", -1)])
@@ -279,8 +295,36 @@ def _list_customer_work_orders(shop_db, customer_id, unit_oid=None,
     return out, has_more
 
 
+# How many payments a search looks through (newest first). A search filters
+# the rows in Python — the customer may type what the page shows (a date, a
+# method, "#8201", "$40.00"), which is not what Mongo stores.
+PORTAL_SEARCH_SCAN_LIMIT = 5000
+
+
+def _payment_row(p, wo_numbers):
+    wo_id = p.get("work_order_id")
+    return {
+        "id": str(p["_id"]),
+        "wo_id": str(wo_id) if wo_id else "",
+        "wo_number": wo_numbers.get(wo_id, ""),
+        "amount": round(float(p.get("amount") or 0), 2),
+        "method": str(p.get("payment_method") or "").replace("_", " ").title(),
+        "date_label": _format_date(p.get("payment_date") or p.get("created_at")),
+        "notes": str(p.get("notes") or "").strip(),
+    }
+
+
+def _payment_matches(row, tokens):
+    number = row["wo_number"]
+    return portal_search.text_matches(
+        tokens,
+        row["date_label"], number, f"#{number}" if number else "", row["method"],
+        f"{row['amount']:.2f}", f"${row['amount']:.2f}", row["notes"],
+    )
+
+
 def _list_customer_payments(shop_db, customer_id, unit_oid=None,
-                            limit=PORTAL_PAGE_SIZE, offset=0):
+                            limit=PORTAL_PAGE_SIZE, offset=0, tokens=None):
     # Payment docs carry no customer_id (single and bulk alike), so resolve
     # payments through the customer's work orders.
     wo_numbers = _customer_wo_numbers(shop_db, customer_id, unit_oid)
@@ -288,30 +332,32 @@ def _list_customer_payments(shop_db, customer_id, unit_oid=None,
         return [], False
 
     q = {"work_order_id": {"$in": list(wo_numbers)}, "is_active": True}
-    cursor = (shop_db.work_order_payments.find(q)
-              .sort([("payment_date", -1), ("created_at", -1)])
-              .skip(int(offset)).limit(int(limit) + 1))
-    rows = list(cursor)
-    has_more = len(rows) > limit
-    rows = rows[:limit]
+    cursor = shop_db.work_order_payments.find(q).sort([("payment_date", -1), ("created_at", -1)])
 
-    out = []
-    for p in rows:
-        wo_id = p.get("work_order_id")
-        out.append({
-            "id": str(p["_id"]),
-            "wo_id": str(wo_id) if wo_id else "",
-            "wo_number": wo_numbers.get(wo_id, ""),
-            "amount": round(float(p.get("amount") or 0), 2),
-            "method": str(p.get("payment_method") or "").replace("_", " ").title(),
-            "date_label": _format_date(p.get("payment_date") or p.get("created_at")),
-            "notes": str(p.get("notes") or "").strip(),
-        })
-    return out, has_more
+    if tokens:
+        matched = [
+            row for row in (_payment_row(p, wo_numbers) for p in cursor.limit(PORTAL_SEARCH_SCAN_LIMIT))
+            if _payment_matches(row, tokens)
+        ]
+        page = matched[int(offset):int(offset) + int(limit)]
+        return page, (int(offset) + len(page)) < len(matched)
+
+    rows = list(cursor.skip(int(offset)).limit(int(limit) + 1))
+    has_more = len(rows) > limit
+    return [_payment_row(p, wo_numbers) for p in rows[:limit]], has_more
+
+
+def _authorization_matches(row, tokens):
+    scope = f"Labor #{(row['labor_index'] or 0) + 1}" if row["scope"] == "labor" else "Whole WO"
+    return portal_search.text_matches(
+        tokens,
+        row["wo_number"], f"#{row['wo_number']}", scope, row["status"],
+        row["responded_at"], row["comment"],
+    )
 
 
 def _list_customer_authorizations(shop_db, customer_id, unit_oid=None,
-                                  limit=PORTAL_PAGE_SIZE, offset=0):
+                                  limit=PORTAL_PAGE_SIZE, offset=0, tokens=None):
     """Aggregate authorization history across all WOs for this customer."""
     q = {"customer_id": customer_id, "is_active": True,
          "authorizations": {"$exists": True, "$ne": []}}
@@ -341,6 +387,8 @@ def _list_customer_authorizations(shop_db, customer_id, unit_oid=None,
     out.sort(key=lambda x: x["_sort_dt"], reverse=True)
     for x in out:
         del x["_sort_dt"]
+    if tokens:
+        out = [x for x in out if _authorization_matches(x, tokens)]
     total = len(out)
     page = out[int(offset):int(offset) + int(limit)]
     has_more = (int(offset) + len(page)) < total
@@ -391,13 +439,62 @@ def _parse_unit_filter():
     return _oid(request.args.get("unit_id"))
 
 
+def _parse_search():
+    """``(q for the template, search words)`` from the ``q`` parameter."""
+    q = portal_search.clean_query(request.args.get("q"))
+    return q, portal_search.query_tokens(q)
+
+
 @customer_portal_bp.get("/portal/<token>/tab/units")
 def tab_units(token):
     _doc, shop_db, _shop, customer = _portal_fragment_or_404(token)
-    units = _list_customer_units(shop_db, customer["_id"])
+    q, tokens = _parse_search()
+    units = _list_customer_units(shop_db, customer["_id"], tokens=tokens)
     return render_template(
-        "public/customer_portal/_tab_units.html", units=units, token=token,
+        "public/customer_portal/_tab_units.html", units=units, token=token, q=q,
+        unit_number_max=portal_units.UNIT_NUMBER_MAX,
     )
+
+
+@customer_portal_bp.post("/portal/<token>/units/<unit_id>/unit-number")
+def unit_number_update(token, unit_id):
+    """The customer sets or changes the Unit # of one of their vehicles.
+
+    The only thing a portal visitor may write. Authorised by the portal
+    token (no login), CSRF stays on: csrf.js sends the token of the portal
+    page. Everything else about a unit is changed by the shop.
+    """
+    from app.blueprints.work_orders.services.lookups import unit_label
+    from app.utils.rate_limit import hit_rate_limit
+
+    doc, shop_db, shop, customer, err = _resolve_portal_token(token)
+    if err or not customer:
+        return jsonify({"ok": False, "message": err or "Link unavailable."}), 404
+
+    if hit_rate_limit("portal_unit_number", token[:32], max_attempts=120, window_seconds=600):
+        return jsonify({
+            "ok": False,
+            "message": "Too many changes at once. Please try again in a few minutes.",
+        }), 429
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or "unit_number" not in payload:
+        # Пустой или битый запрос не должен стереть номер.
+        return jsonify({"ok": False, "message": "Unit number is missing."}), 400
+    unit, error, status = portal_units.update_unit_number(
+        shop_db, shop, customer, unit_id, payload.get("unit_number"),
+    )
+    if error:
+        return jsonify({"ok": False, "message": error}), status
+
+    _touch_token(doc)
+    return jsonify({
+        "ok": True,
+        "unit_id": str(unit["_id"]),
+        "unit_number": str(unit.get("unit_number") or "").strip(),
+        "unit_label": unit_label(unit),
+        "message": "Unit number saved.",
+    }), 200
 
 
 @customer_portal_bp.get("/portal/<token>/units/<unit_id>/recalls")
@@ -479,14 +576,15 @@ def tab_work_orders(token):
     _doc, shop_db, _shop, customer = _portal_fragment_or_404(token)
     offset, limit = _parse_paging()
     unit_oid = _parse_unit_filter()
+    q, tokens = _parse_search()
     work_orders, has_more = _list_customer_work_orders(
         shop_db, customer["_id"], unit_oid=unit_oid,
-        limit=limit, offset=offset,
+        limit=limit, offset=offset, tokens=tokens,
     )
     unit_label_filter = _unit_label_for(shop_db, customer["_id"], unit_oid) if unit_oid else ""
     return render_template(
         "public/customer_portal/_tab_work_orders.html",
-        work_orders=work_orders, token=token,
+        work_orders=work_orders, token=token, q=q,
         offset=offset, page_size=limit, has_more=has_more,
         unit_id=request.args.get("unit_id") or "",
         unit_label_filter=unit_label_filter,
@@ -499,14 +597,15 @@ def tab_payments(token):
     _doc, shop_db, _shop, customer = _portal_fragment_or_404(token)
     offset, limit = _parse_paging()
     unit_oid = _parse_unit_filter()
+    q, tokens = _parse_search()
     payments, has_more = _list_customer_payments(
         shop_db, customer["_id"], unit_oid=unit_oid,
-        limit=limit, offset=offset,
+        limit=limit, offset=offset, tokens=tokens,
     )
     unit_label_filter = _unit_label_for(shop_db, customer["_id"], unit_oid) if unit_oid else ""
     return render_template(
         "public/customer_portal/_tab_payments.html",
-        payments=payments,
+        payments=payments, q=q,
         offset=offset, page_size=limit, has_more=has_more,
         unit_id=request.args.get("unit_id") or "",
         unit_label_filter=unit_label_filter,
@@ -519,14 +618,15 @@ def tab_authorizations(token):
     _doc, shop_db, _shop, customer = _portal_fragment_or_404(token)
     offset, limit = _parse_paging()
     unit_oid = _parse_unit_filter()
+    q, tokens = _parse_search()
     authorizations, has_more = _list_customer_authorizations(
         shop_db, customer["_id"], unit_oid=unit_oid,
-        limit=limit, offset=offset,
+        limit=limit, offset=offset, tokens=tokens,
     )
     unit_label_filter = _unit_label_for(shop_db, customer["_id"], unit_oid) if unit_oid else ""
     return render_template(
         "public/customer_portal/_tab_authorizations.html",
-        authorizations=authorizations,
+        authorizations=authorizations, q=q,
         offset=offset, page_size=limit, has_more=has_more,
         unit_id=request.args.get("unit_id") or "",
         unit_label_filter=unit_label_filter,
@@ -619,12 +719,13 @@ def _maintenance_unit_view(unit):
 @customer_portal_bp.get("/portal/<token>/tab/maintenance")
 def tab_maintenance(token):
     _doc, shop_db, _shop, customer = _portal_fragment_or_404(token)
-    units = _list_customer_units(shop_db, customer["_id"])
+    q, tokens = _parse_search()
+    units = _list_customer_units(shop_db, customer["_id"], tokens=tokens)
     current_year = datetime.utcnow().year
     years = list(range(current_year - 4, current_year + 1))
     return render_template(
         "public/customer_portal/_tab_maintenance.html",
-        units=units, years=years, current_year=current_year, token=token,
+        units=units, years=years, current_year=current_year, token=token, q=q,
     )
 
 

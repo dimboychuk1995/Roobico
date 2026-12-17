@@ -1,4 +1,9 @@
-{% if not units %}
+{% if not units and q %}
+  <p class="text-muted mb-0">
+    No vehicles match “{{ q }}”.
+    <button type="button" class="btn btn-link btn-sm p-0 align-baseline portal-clear-search-btn">Clear search</button>
+  </p>
+{% elif not units %}
   <p class="text-muted mb-0">No vehicles on file.</p>
 {% else %}
   <div class="text-muted small mb-3">

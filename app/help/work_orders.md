@@ -13,9 +13,10 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
   Custom Range; default This Month) filtering by the work order date.
 - **Groups filter** — shown once the shop has at least one **customer
   group** (with no groups the control is not drawn at all). It sits next
-  to the other filters on all three tabs: click **Groups**, choose **"Show
-  only ticked"** or **"Hide ticked"**, tick the groups (**"No group"** =
-  customers that are in no group) and press **Apply**. A work order
+  to the other filters on all three tabs: click **Groups**, press **"Show
+  only"** or **"All except"** (everyone but the ticked groups — the way to
+  hide a group), tick the groups (**"No group"** = customers that are in
+  no group) and press **Apply**. A work order
   belongs to the group of its customer, so the table, the "In Work" group
   on top, the footer totals, the Payments tab and the Estimates tab then
   show only the work orders of those customers. The button reads what is

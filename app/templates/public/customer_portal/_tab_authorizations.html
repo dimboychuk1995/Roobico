@@ -35,7 +35,10 @@
     </div>
   {% else %}
     <p class="text-muted mb-0">
-      {% if unit_label_filter %}No authorizations for this vehicle.{% else %}No authorization history.{% endif %}
+      {% if q %}
+        No authorizations match “{{ q }}”{% if unit_label_filter %} for this vehicle{% endif %}.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline portal-clear-search-btn">Clear search</button>
+      {% elif unit_label_filter %}No authorizations for this vehicle.{% else %}No authorization history.{% endif %}
     </p>
   {% endif %}
 {% else %}

@@ -799,8 +799,32 @@ Settings → Work Order Settings.
 the result badge and comment show on the WO.
 
 **Give a customer online access.** Customer page → "Portal Link" → emails.
-Read-only portal: their WOs, invoices PDF, payments, vehicles, recalls,
-quarterly maintenance files. Valid 30 days, auto-renews with use.
+The portal shows their WOs, invoices PDF, payments, vehicles, recalls and
+quarterly maintenance files, with a search box over all of it. It is
+read-only except for one thing: the customer can set their own unit
+numbers on the Vehicles tab. Valid 30 days, auto-renews with use.
+
+**A customer cannot find a work order or a truck in the portal.** Tell
+them to use the search box above the tabs: it searches the open tab as
+they type — a WO number, a unit number or part of a VIN, a make, a word
+from the job ("brake"), a part number, a date (3/5) or an amount.
+Several words narrow it down ("volvo brake"). Switching to Vehicles,
+Payments or Authorizations keeps the same words; **Clear** empties the
+box.
+
+**Let a fleet customer number their own trucks.** Send them the portal
+(customer page → "Portal Link"). On the **Vehicles** tab they click the
+pencil next to a unit number (or "Add" on a truck that has none), type
+their number and press **Save**. The number appears on the unit in the
+shop immediately — in work orders, searches and PDFs — so mechanics and
+the office see the truck the way the fleet calls it. Nothing else can
+be changed from the portal.
+
+**A unit number changed and nobody in the shop did it.** The customer
+set it in the portal. Reports → Activity Journal → filter by the unit:
+the entry has source "portal" and user "<customer> (customer portal)"
+with the old and new Unit #. To put it back, open the unit → Details →
+Unit Number → save.
 
 **Recall notices.** Unit → Recalls checks NHTSA now; a nightly job emails
 customers automatically when new recalls appear for their vehicles.
@@ -869,20 +893,21 @@ save — the group is created together with the customer. One customer is
 in one group at a time.
 
 **See only one group's work orders (e.g. only Fleet).** Work Orders →
-**Groups** → "Show only ticked" → tick Fleet → **Apply**. The table and
+**Groups** → "Show only" → tick Fleet → **Apply**. The table and
 the totals at the bottom now count only Fleet customers; the Payments and
 Estimates tabs follow the same filter. Combine it with the other
 filters: This Month + Unpaid + "Groups: Fleet" = what fleet customers
 still owe for this month.
 
 **Hide a group from the list (e.g. internal jobs on your own trucks).**
-Work Orders (or Customers) → **Groups** → "Hide ticked" → tick Internal →
-**Apply**. The button reads "Groups: all but Internal" and everything
-else stays. **Clear** in the same menu or **Reset** brings the full list
-back.
+Work Orders (or Customers) → **Groups** → press **"All except"** → tick
+Internal → **Apply**. The button reads "Groups: all but Internal" and
+everything else stays — work orders of every other customer, with or
+without a group. **Clear** in the same menu or **Reset** brings the full
+list back.
 
 **Find customers that are in no group yet.** Customers → **Groups** →
-"Show only ticked" → tick **"No group"** → **Apply**. Open each one →
+"Show only" → tick **"No group"** → **Apply**. Open each one →
 Details → Group → Save.
 
 **I don't see the Groups filter.** The shop has no customer groups yet —

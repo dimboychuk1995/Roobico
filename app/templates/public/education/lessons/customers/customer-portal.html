@@ -9,8 +9,9 @@
 {% endcall %}
 
 <p>
-  The customer portal is a <strong>read-only</strong> cabinet where your customer sees their work orders, invoices, payments, vehicles,
-  recall checks and quarterly maintenance files. Approving or declining work does <em>not</em> happen in the portal — that goes through
+  The customer portal is a cabinet where your customer sees their work orders, invoices, payments, vehicles,
+  recall checks and quarterly maintenance files, and finds any of them with one search box. It is <strong>read-only</strong> with a
+  single exception: the customer can set their own unit numbers. Approving or declining work does <em>not</em> happen in the portal — that goes through
   the separate authorization email ({{ lesson_link("work-orders/authorizations") }}); the portal only shows the history.
 </p>
 
@@ -22,12 +23,18 @@
 {% call step(2, "What the customer sees") %}
 <ul>
   <li><strong>Work Orders</strong> — with totals, paid and balance; each opens a detailed view with Download PDF.</li>
-  <li><strong>Vehicles</strong> — clicking one filters the other tabs; a per-vehicle <em>Recalls</em> check.</li>
+  <li><strong>Vehicles</strong> — clicking one filters the other tabs; a per-vehicle <em>Recalls</em> check; a pencil next to each
+    unit number lets the customer type their own number for the truck (“Add” when the truck has none).</li>
   <li><strong>Payments</strong> — their payment history.</li>
   <li><strong>Authorizations</strong> — approvals and declines they gave by email.</li>
   <li><strong>Maintenance Files</strong> — a quarterly maintenance PDF per vehicle: pick Quarter + Year → Download PDF.</li>
 </ul>
-<p>The portal states “This is a read-only customer portal. To make changes, please contact the shop.”</p>
+<p>A <strong>search box</strong> above the tabs searches the open tab as the customer types: a work order number, a unit number or
+  part of a VIN, a make, a word from the job, a part number, a date or an amount. Several words narrow the result, and the words
+  stay when the customer switches tabs.</p>
+<p>A unit number the customer saves shows in the shop at once — on the unit, in work orders and on PDFs — and the change is
+  recorded in Reports → Activity Journal with the source “portal”. The portal states “You can set your own unit numbers on the
+  Vehicles tab. Everything else here is read-only — to change it, please contact the shop.”</p>
 {% endcall %}
 
 {% call step(3, "Validity") %}

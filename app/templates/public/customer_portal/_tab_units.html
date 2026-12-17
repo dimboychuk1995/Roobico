@@ -2,6 +2,7 @@
 {% if units %}
 <div class="text-muted small mb-2">
   Click a vehicle to filter Work Orders, Payments and Authorizations by it.
+  The pencil next to a unit number lets you set your own number for the vehicle.
 </div>
 <div class="table-responsive">
   <table class="table table-sm align-middle mb-0 table-hover">
@@ -20,7 +21,19 @@
       {% for u in units %}
       <tr class="portal-unit-row" role="button" tabindex="0"
           data-unit-id="{{ u.id }}" data-unit-label="{{ u.label }}">
-        <td>{{ u.unit_number or '—' }}</td>
+        {# Unit # клиент задаёт сам: карандаш → поле → Save (customer_portal.js). #}
+        <td class="portal-unit-number-cell" data-unit-number="{{ u.unit_number }}"
+            data-unit-number-max="{{ unit_number_max }}"
+            data-update-url="{{ url_for('customer_portal.unit_number_update', token=token, unit_id=u.id) }}">
+          <span class="portal-unit-number-view">
+            <span class="portal-unit-number-text">{{ u.unit_number or '—' }}</span>
+            <button type="button" class="btn btn-link btn-sm portal-unit-number-edit"
+                    title="Set your own number for this vehicle" aria-label="Change unit number">
+              <i class="bi bi-pencil" aria-hidden="true"></i>
+              <span class="portal-unit-number-add{% if u.unit_number %} d-none{% endif %}">Add</span>
+            </button>
+          </span>
+        </td>
         <td>{{ u.year or '—' }}</td>
         <td>{{ u.make or '—' }}</td>
         <td>{{ u.model or '—' }}</td>
@@ -40,6 +53,11 @@
     </tbody>
   </table>
 </div>
+{% elif q %}
+<p class="text-muted mb-0">
+  No vehicles match “{{ q }}”.
+  <button type="button" class="btn btn-link btn-sm p-0 align-baseline portal-clear-search-btn">Clear search</button>
+</p>
 {% else %}
 <p class="text-muted mb-0">No vehicles on file.</p>
 {% endif %}
