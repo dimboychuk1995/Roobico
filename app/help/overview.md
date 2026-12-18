@@ -27,6 +27,14 @@ inspection of the shop with PDF download and delete.
   resize, click a header to sort. Your layout is saved to your account and
   follows you to any device; "Reset table" in the Columns menu restores
   defaults. Other users are not affected.
+- **Export any list** — the lists of Work Orders, Parts, Customers and
+  Vendors (and the tabs inside them, a customer's page, a unit's page, a
+  vendor's Part Orders window) have an **Export** button next to the
+  search / Reset. It downloads exactly what the list shows right now —
+  the current search, filters and dates, **all pages** — as **Excel
+  (.xlsx)** or **CSV (.csv)**. Needs the "Run data exports" permission;
+  without it the button is not shown. Details: "Export button on the
+  lists" in the Settings help.
 
 ## Education Center
 

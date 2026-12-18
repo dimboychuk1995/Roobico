@@ -831,7 +831,18 @@ span.flatpickr-weekday {
     top: 50%;
     transform: translateY(-50%);
     width: auto;
+    /* transform создаёт свой слой: без z-index меню Export уходит под кнопку Columns таблицы. */
+    z-index: 30;
   }
+
+  /* Рядом с Reset стоит кнопка Export (макрос export_menu) — места справа больше. */
+  .wo-filter-form:has(.wo-reset-wrap [data-table-export]) {
+    padding-right: 12.75rem;
+  }
+}
+
+.wo-filter-form .wo-reset-wrap {
+  gap: 0.5rem;
 }
 
 .wo-filter-form .date-preset-select {

@@ -21,6 +21,20 @@ Save button "Edit customers", "Portal Link" "Manage customer portal links".
 The **Groups** button in the page header (create / rename / delete
 customer groups) needs "Edit customers".
 
+**Export** (button on the right of the search row) downloads the customer
+list as **Excel (.xlsx)** or **CSV (.csv)**: every customer the current
+search, status filter and Groups filter show — all pages, in the order on
+screen. Columns: Company, Group, Contact, Phone, Email, Address, Active
+(Yes / No), Current Balance. Contact / Phone / Email are the customer's
+**main contact**. **Current Balance** is in the file only for users who
+see that column on the page ("View part costs inside WO"). The file is
+named customers_<date>.xlsx. The button needs the **"Run data exports"**
+permission (Import / Export group in Settings → Roles) and is hidden
+without it. This is a snapshot of what you are looking at — to move
+customers into another shop use Sidebar → Import / Export instead (its
+file has the import columns). Full rules: "Export button on the lists" in
+the Settings help.
+
 ## Customer record
 
 - The **Add Customer** dialog has: Company Name, **Group** (optional —
@@ -138,6 +152,32 @@ WOs; delete possible) · **Estimates** (WOs in estimate/quote status) ·
 
 **Current Balance** = Σ over active WOs of max(0, total − paid) — an
 overpaid WO never offsets another one.
+
+**Export on the customer page.** The Work Orders, Units, Payments and
+Estimates tabs each have an **Export** button (next to Reset; on the Units
+tab — next to Add Unit) that downloads the table of that tab as Excel or
+CSV — everything the tab's search, filters and dates show, all pages. The
+file is named after the customer, e.g. sunrise_transport_work_orders_<date>.xlsx.
+
+- **Work Orders**: WO #, Status, Unit, Grand Total, Paid, Remaining, Date.
+  Grand Total − Paid = Remaining (never below zero). This tab lists the
+  customer's estimates too, so they are in the file as well (Status
+  "Estimate") — filter that column out in Excel if you only need real
+  work orders.
+- **Units**: Unit #, Year, Make, Model, VIN, Mileage, Active, Created —
+  year, make and model are separate columns in the file even though the
+  screen shows them in one cell.
+- **Payments**: WO #, Amount, Method, Notes, Date.
+- **Estimates**: Estimate #, Status, Unit, Total, Date.
+- The **unit page** has the same button on its Work Orders tab: WO #,
+  Status, Grand Total, Paid, Remaining, Date for that one unit (file
+  unit_<number>_work_orders_<date>.xlsx).
+- Money follows the page: without "View part costs inside WO" the Work
+  Orders file has no Grand Total / Paid / Remaining columns and a paid
+  work order reads "Completed"; the Payments and Estimates tabs are not
+  available at all. The Units file has no money in it.
+- The Details tab has no table, so no Export button.
+- Needs **"Run data exports"**, like every Export button on the lists.
 
 Header buttons: **"Back"**, **"Portal Link"**, **"Create Work Order"**.
 

@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from flask import current_app, request, redirect, url_for, flash, session, jsonify
 
-from app.utils import audit_log
+from app.utils import audit_log, table_export
 from app.blueprints.customers import customers_bp
 from app.blueprints.customers.services import groups as customer_groups
+from app.blueprints.customers.services import list_export
 from app.blueprints.main.routes import _render_app_page
 from app.extensions import get_master_db, get_mongo_client
 from app.utils.auth import (
@@ -15,7 +16,7 @@ from app.utils.auth import (
     SESSION_TENANT_ID,
     SESSION_USER_ID,
 )
-from app.utils.pagination import get_pagination_params, get_sort_params, paginate_find
+from app.utils.pagination import get_sort_params, paginate_find
 from app.utils.mongo_search import build_regex_search_filter
 from app.utils.entity_search import build_customer_search_terms, build_unit_search_terms
 from app.utils.duplicates import (
@@ -584,7 +585,9 @@ def customers_page():
         return redirect(url_for("dashboard.dashboard"))
 
     q = (request.args.get("q") or "").strip()
-    page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
+    # ?export=csv|xlsx — тот же список файлом: вся выборка одной «страницей».
+    export_fmt = table_export.requested()
+    page, per_page = table_export.list_pagination(request.args, default_per_page=20, max_per_page=100)
 
     # Общий фильтр статуса: active (по умолчанию) / inactive / all.
     status = _parse_status_filter(request.args.get("status"))
@@ -628,6 +631,14 @@ def customers_page():
     for customer in customers:
         _decorate_customer(customer)
         customer["group_name"] = group_names.get(str(customer.get("group_id") or ""), "")
+
+    if export_fmt:
+        # Баланс — деньги: в файле он есть только у того, кому страница
+        # показывает колонку Current Balance (work_orders.view_costs).
+        show_balance = has_permission("work_orders.view_costs")
+        if show_balance:
+            _attach_customers_current_balances(customers, coll.database, shop["_id"])
+        return table_export.send(export_fmt, "customers", list_export.customer_columns(show_balance), customers)
 
     sort_by = (request.args.get("sort_by") or "").strip()
     sort_dir = (request.args.get("sort_dir") or "").strip()
@@ -755,7 +766,10 @@ def customer_details_page(customer_id):
     created_from = date_filters["created_from"]
     created_to_exclusive = date_filters["created_to_exclusive"]
 
-    page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
+    # ?export=csv|xlsx — таблица активной вкладки файлом: вся выборка одной
+    # «страницей» (документы WO идут с проекцией, без labors — они лёгкие).
+    export_fmt = table_export.requested()
+    page, per_page = table_export.list_pagination(request.args, default_per_page=20, max_per_page=100)
     shop_db = coll.database
     labor_rates = _get_labor_rates(shop_db, shop["_id"])
     labor_rates_by_id = {x.get("id"): x for x in labor_rates if x.get("id")}
@@ -847,7 +861,8 @@ def customer_details_page(customer_id):
         if created_at_filter:
             wo_query = _append_and_filter(wo_query, created_at_filter)
 
-        work_orders_totals = _get_customer_work_orders_totals(shop_db, wo_query)
+        if not export_fmt:  # тоталы нужны только подвалу таблицы
+            work_orders_totals = _get_customer_work_orders_totals(shop_db, wo_query)
 
         work_orders, tab_pagination = paginate_find(
             shop_db.work_orders,
@@ -933,6 +948,11 @@ def customer_details_page(customer_id):
                     "id": str(u.get("_id")),
                     "unit_number": u.get("unit_number") or "-",
                     "label": _unit_label(u),
+                    # Год / марка / модель на экране свёрнуты в label; отдельно
+                    # они нужны файлу экспорта.
+                    "year": u.get("year"),
+                    "make": u.get("make") or "",
+                    "model": u.get("model") or "",
                     "vin": u.get("vin") or "-",
                     "mileage": u.get("mileage") if u.get("mileage") is not None else "-",
                     "created_at": _fmt_dt_label(u.get("created_at")),
@@ -985,7 +1005,8 @@ def customer_details_page(customer_id):
             if created_at_filter:
                 payments_query = _append_and_filter(payments_query, created_at_filter)
 
-            payments_totals = _get_customer_payments_totals(shop_db, payments_query)
+            if not export_fmt:
+                payments_totals = _get_customer_payments_totals(shop_db, payments_query)
 
             payments, tab_pagination = paginate_find(
                 shop_db.work_order_payments,
@@ -1039,7 +1060,8 @@ def customer_details_page(customer_id):
         if created_at_filter:
             estimate_query = _append_and_filter(estimate_query, created_at_filter)
 
-        estimates_totals = _get_customer_work_orders_totals(shop_db, estimate_query)
+        if not export_fmt:
+            estimates_totals = _get_customer_work_orders_totals(shop_db, estimate_query)
 
         estimates, tab_pagination = paginate_find(
             shop_db.work_orders,
@@ -1092,6 +1114,16 @@ def customer_details_page(customer_id):
         for item in tab_items:
             if isinstance(item, dict) and item.get("status") == "paid":
                 item["status"] = "completed"
+
+    if export_fmt:
+        # Файл — таблица активной вкладки; суммы и вкладки Payments /
+        # Estimates — только с правом на цены, как на самой странице.
+        export_file = list_export.customer_tab_file(tab, customer_view["label"], can_view_costs)
+        if export_file is None:
+            return jsonify({"ok": False, "error": "This tab has no list to export."}), 400
+        return table_export.send(
+            export_fmt, export_file.name, export_file.columns, tab_items, sheet_title=export_file.sheet_title
+        )
 
     return _render_app_page(
         "public/customers/customer_details.html",
@@ -1163,7 +1195,10 @@ def customer_unit_details_page(customer_id, unit_id):
     date_preset = date_filters["date_preset"]
     created_from = date_filters["created_from"]
     created_to_exclusive = date_filters["created_to_exclusive"]
-    page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
+    # ?export=csv|xlsx — work orders юнита файлом: вся выборка одной
+    # «страницей» (документы WO идут с проекцией, без labors).
+    export_fmt = table_export.requested()
+    page, per_page = table_export.list_pagination(request.args, default_per_page=20, max_per_page=100)
 
     tab_items = []
     pagination = None
@@ -1189,11 +1224,12 @@ def customer_unit_details_page(customer_id, unit_id):
         if created_at_filter:
             wo_query = _append_and_filter(wo_query, created_at_filter)
 
-        work_orders_totals = _get_customer_work_orders_totals(shop_db, wo_query)
+        if not export_fmt:  # тоталы нужны только подвалу таблицы
+            work_orders_totals = _get_customer_work_orders_totals(shop_db, wo_query)
 
-        # Backwards-compat alias for the unit_details template (older field names).
-        work_orders_totals.setdefault("paid_total", 0.0)
-        work_orders_totals["remaining_total"] = work_orders_totals.get("unpaid_total", 0.0)
+            # Backwards-compat alias for the unit_details template (older field names).
+            work_orders_totals.setdefault("paid_total", 0.0)
+            work_orders_totals["remaining_total"] = work_orders_totals.get("unpaid_total", 0.0)
 
         rows, pagination = paginate_find(
             shop_db.work_orders,
@@ -1298,6 +1334,14 @@ def customer_unit_details_page(customer_id, unit_id):
         for item in tab_items:
             if isinstance(item, dict) and item.get("status") == "paid":
                 item["status"] = "completed"
+
+    if export_fmt:
+        export_file = list_export.unit_tab_file(tab, unit.get("unit_number") or unit.get("vin"), can_view_costs)
+        if export_file is None:
+            return jsonify({"ok": False, "error": "This tab has no list to export."}), 400
+        return table_export.send(
+            export_fmt, export_file.name, export_file.columns, tab_items, sheet_title=export_file.sheet_title
+        )
 
     return _render_app_page(
         "public/customers/unit_details.html",

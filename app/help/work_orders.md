@@ -122,6 +122,32 @@ Three tabs: **"Work Orders"**, **"Payments"**, **"Estimates"**.
     every work order by its date, in work or not.
   - Estimates are excluded from the main tab and its totals — they live on
     their own tab.
+- **Export** (button next to Reset in the filter box, on each of the three
+  tabs) — downloads the list as **Excel (.xlsx)** or **CSV (.csv)**. The
+  file holds every row the current search, paid-status, dates and Groups
+  filter show — **all pages**, not just the one on screen — in the same
+  order. Click Export → pick the format → the file is saved to the
+  computer (work_orders_<date>.xlsx); the page stays where it was.
+  - **Work Orders tab** columns: WO #, Date, Customer, Unit, Mileage,
+    Labor, Parts, Tax, Discount, Total, Paid, Balance, Status, Mechanics,
+    Parts Orders. Money is plain numbers Excel can sum: Labor + Parts +
+    Tax − Discount = Total, and Total − Paid = Balance. Status reads Paid /
+    Unpaid / In Progress / Mechanic done; Mechanics lists the people
+    assigned to the job; Parts Orders lists the linked order numbers.
+  - **The "In Work" group is in the file too** — first, exactly as on
+    screen, and like on screen it ignores the date filter. Those rows
+    read "In Progress" in the Status column. The footer totals of the page
+    do not count them, so to get the same sums in Excel filter the Status
+    column to leave out "In Progress".
+  - **Payments tab** columns: WO #, Customer, Amount, Method, Date, Notes.
+    **Estimates tab**: Estimate #, Date, Customer, Unit, Status, Labor,
+    Parts, Tax, Discount, Total.
+  - Hiding columns with the Columns button changes only the screen — the
+    file always has every column.
+  - Needs the **"Run data exports"** permission (Import / Export group in
+    Settings → Roles); without it the button is not shown. Up to 20,000
+    rows per file — a bigger list asks to narrow the search or the dates.
+    Full rules: "Export button on the lists" in the Settings help.
 - **Payments** tab — every payment recorded on any WO, with its own search
   and date filter; the totals row at the bottom sums exactly the filtered
   payments. **Estimates** tab — all quotes (WOs saved as estimates); Edit

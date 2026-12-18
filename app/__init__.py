@@ -247,6 +247,25 @@ def create_app():
             _g.user_permissions = perms
         return {"user_permissions": sorted(perms), "user_permissions_set": set(perms)}
 
+    # Право на экспорт списков — глобал Jinja, а не переменная контекста:
+    # макрос export_menu (components/ui.html) импортируется без контекста и
+    # user_permissions не видит.
+    def _can_export_lists() -> bool:
+        from flask import session as _session
+
+        try:
+            if not _session.get("user_id"):
+                return False
+            from app.utils import table_export
+            from app.utils.permissions import has_permission
+
+            return has_permission(table_export.PERMISSION)
+        except Exception:  # noqa: BLE001 — страница важнее кнопки экспорта
+            app.logger.exception("export permission check failed")
+            return False
+
+    app.jinja_env.globals["can_export_lists"] = _can_export_lists
+
     # каждый запрос: если есть сессия — поднимем g.user и g.tenant
     @app.before_request
     def enforce_host_split():

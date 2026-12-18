@@ -56,6 +56,15 @@
   {{ ui("Save") }}, or it gets paid.
 </p>
 
+<h2>Export the list</h2>
+<p>
+  {{ ui("Export") }} next to {{ ui("Reset") }} saves the list as <strong>Excel (.xlsx)</strong> or <strong>CSV (.csv)</strong>: every work
+  order the current search, paid status, dates and Groups filter show — all pages, not only the one on screen. Labor, Parts, Tax, Discount,
+  Total, Paid and Balance come as numbers Excel can sum; Status and Mechanics are separate columns. The In Work group is in the file too
+  (first, as on screen) with the status <em>In Progress</em>. The Payments and Estimates tabs have the same button for their own lists.
+  Needs {{ perm("import_export.export", "Run data exports") }}. See {{ lesson_link("tools/export-data") }}.
+</p>
+
 {% call tip("The list is live") %}
 No manual refresh needed. Every few seconds the page checks the server and reloads itself when a mechanic starts or stops a timer, saves or marks Done, or when someone pays, edits, creates or deletes a work order elsewhere. Your filters, page and scroll position are preserved, and the reload waits politely while you type in a filter or have a dialog open. See {{ lesson_link("work-orders/live-updates") }}.
 {% endcall %}

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from flask import request, redirect, url_for, flash, session, jsonify
 
-from app.utils import audit_log
+from app.utils import audit_log, table_export
 from app.blueprints.vendors import vendors_bp
 from app.blueprints.main.routes import _render_app_page
 from app.extensions import get_master_db
@@ -17,6 +17,7 @@ from app.utils.pagination import get_pagination_params, get_sort_params, paginat
 from app.utils.permissions import has_permission, permission_required
 from app.utils.mongo_search import build_regex_search_filter
 from app.utils.rate_limit import hit_rate_limit
+from app.blueprints.vendors import list_export
 from app.blueprints.vendors import services as vendor_services
 from app.utils.duplicates import duplicate_message, find_duplicate_vendor
 from app.utils.display_datetime import format_date_mmddyyyy
@@ -155,10 +156,15 @@ def vendors_page():
 
     q = (request.args.get("q") or "").strip()
     can_view_credentials = _can_view_credentials()
+    # ?export=csv|xlsx — список вендоров файлом: все страницы текущего поиска.
+    export_fmt = table_export.requested()
     if _resolve_view(request.args.get("view"), can_view_credentials) == "logins":
+        if export_fmt:
+            # Логины и пароли порталов в файлы не выгружаются.
+            return _json_error("export_not_available", "Portal logins cannot be exported.")
         return _vendors_logins_page(coll, shop, q)
 
-    page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
+    page, per_page = table_export.list_pagination(request.args, default_per_page=20, max_per_page=100)
 
     # Общий фильтр статуса: active (по умолчанию) / inactive / all.
     status = (request.args.get("status") or "active").strip().lower()
@@ -205,6 +211,16 @@ def vendors_page():
     for vendor in vendors:
         _decorate_vendor(vendor, can_view_credentials=can_view_credentials)
 
+    if export_fmt:
+        # Balance — как на странице: только с правом видеть парт-ордера.
+        with_balance = has_permission("parts_orders.view")
+        if with_balance:
+            balances = list_export.unpaid_balances(
+                coll.database.parts_orders, shop["_id"], [v.get("_id") for v in vendors])
+            for vendor in vendors:
+                vendor["export_balance"] = balances.get(vendor.get("_id"), 0.0)
+        return table_export.send(export_fmt, "vendors", list_export.vendor_columns(with_balance), vendors)
+
     return _render_app_page(
         "public/vendors.html",
         active_page="vendors",
@@ -234,34 +250,8 @@ def vendors_api_balances():
     if not oids:
         return jsonify(ok=True, balances={})
 
-    orders_coll = coll.database.parts_orders
-    pipeline = [
-        {
-            "$match": {
-                "shop_id": shop["_id"],
-                "vendor_id": {"$in": oids},
-                "is_active": {"$ne": False},
-                # Заказы из почты до подтверждения человеком — ещё не долг.
-                "needs_confirmation": {"$ne": True},
-            }
-        },
-        {
-            "$group": {
-                "_id": "$vendor_id",
-                "balance_total": {"$sum": {"$ifNull": ["$remaining_balance", 0]}},
-            }
-        },
-    ]
-    balance_map = {}
-    for row in orders_coll.aggregate(pipeline):
-        if not isinstance(row, dict):
-            continue
-        vid = row.get("_id")
-        if not vid:
-            continue
-        balance_map[str(vid)] = round(_to_float(row.get("balance_total"), 0.0), 2)
-
-    return jsonify(ok=True, balances=balance_map)
+    balances = list_export.unpaid_balances(coll.database.parts_orders, shop["_id"], oids)
+    return jsonify(ok=True, balances={str(vid): amount for vid, amount in balances.items()})
 
 
 @vendors_bp.post("/create")
@@ -693,7 +683,9 @@ def vendors_api_part_orders(vendor_id):
 
     date_filters = build_date_range_filters(request.args, default_preset="this_month")
 
-    page, per_page = get_pagination_params(request.args, default_per_page=10, max_per_page=100)
+    # ?export=csv|xlsx — заказы вендора за выбранные даты файлом, все страницы.
+    export_fmt = table_export.requested()
+    page, per_page = table_export.list_pagination(request.args, default_per_page=10, max_per_page=100)
     orders_coll = coll.database.parts_orders
     payments_coll = coll.database.parts_order_payments
 
@@ -739,6 +731,12 @@ def vendors_api_part_orders(vendor_id):
                 "total_amount": order_total,
                 "created_at": _fmt_dt_label(order.get("created_at")),
             }
+        )
+
+    if export_fmt:
+        return table_export.send(
+            export_fmt, "vendor_orders", list_export.VENDOR_ORDER_COLUMNS, items,
+            sheet_title=f"{vendor.get('name') or 'Vendor'} orders",
         )
 
     # Build summary across ALL matching orders (not just current page)

@@ -473,6 +473,74 @@ match the import fields, so a file exported from one shop can be imported
 into another with automatic column mapping. Work Orders export additionally
 includes Grand Total, Paid Amount and Balance.
 
+### Export button on the lists
+
+A second, different export lives right on the list pages: the **Export**
+button next to the search box / Reset button. It downloads **the list you
+are looking at** — not the whole database.
+
+- **What goes into the file:** every row the current search, filters,
+  dates and sorting give — **all pages**, not only the page on screen, in
+  the same order. Change the search or a filter and the next export
+  follows it. An empty result gives a file with only the header row.
+- **Formats:** click Export → **Excel (.xlsx)** or **CSV (.csv)**. The
+  file is saved by the browser (Downloads folder) and named after the list
+  and today's date, e.g. work_orders_2026-12-18.xlsx. The page does not
+  reload and the filters stay as they were.
+  - **Excel**: bold header row frozen at the top, a filter arrow on every
+    column, money as numbers with two decimals (they can be summed),
+    dates as real dates.
+  - **CSV**: plain text for accounting programs and other systems; money
+    as 1234.50 without a currency sign, dates as MM/DD/YYYY, opens in
+    Excel with the right letters (UTF-8).
+- **Where the button is:**
+  - **Work Orders** — the Work Orders, Payments and Estimates tabs.
+  - **Parts** — all six tabs: Parts, Parts Orders, Parts Orders Payments,
+    Cores, Cores Returns, Stocktakes.
+  - **Customers** — the customer list; inside a customer — the Work
+    Orders, Units, Payments and Estimates tabs; inside a unit — its Work
+    Orders tab.
+  - **Vendors** — the vendor list and the Part Orders window of one
+    vendor. The Portal logins tab has no Export: vendor portal logins and
+    passwords are never written to any file.
+  - The exact columns of each file are listed in the help of that section
+    (Work Orders, Parts and Inventory, Parts Orders and Vendors,
+    Customers).
+- **Columns:** the file has the columns of the table plus cells that the
+  screen folds together, split apart (for example a part's stock, unit,
+  minimum and "Below min" badge are four columns). Hiding columns with
+  the **Columns** button changes only the screen — the file always has
+  every column. Buttons and badges of the Actions column are not exported.
+- **Permission:** the button needs **"Run data exports"** (Import /
+  Export group in Settings → Roles & Permissions; on by default for Owner,
+  General manager and Manager). Without it the button is not shown at all.
+  The permission to see the list itself is still required, and the file
+  never shows more than the page does: cost columns (Avg cost, Last price,
+  Core Cost, Credit) need "View part costs", work order amounts and a
+  customer's Current Balance need "View part costs inside WO", the vendor
+  Balance column needs "View parts orders". A user without those gets the
+  same file without those columns.
+- **Limit:** up to 20,000 rows per file. A bigger list is not cut
+  silently — the message "This list has more than 20,000 rows. Narrow the
+  search or the dates and export again." appears; export it in parts (for
+  example year by year).
+- **How it differs from Sidebar → Import / Export:**
+
+  | | Export button on a list | Sidebar → Import / Export |
+  |---|---|---|
+  | Rows | what the search and filters show now | all records of the entity |
+  | Columns | the columns of the table | the import fields |
+  | Use it for | a report for the accountant, a list for a customer or a vendor, checking numbers in Excel | a backup, moving data to another shop |
+  | Can be imported back | no | yes |
+
+- **Troubleshooting.** No Export button → your role lacks "Run data
+  exports" (ask the owner: Settings → Roles & Permissions → your role →
+  Import / Export → Run data exports). "Your session has expired" → reload
+  the page, sign in and export again. The file has fewer rows than
+  expected → check the date filter of the list (most lists open on This
+  Month) and the status filter. A date looks like a number in an old
+  Excel → format the column as Date; or take the CSV.
+
 **Import.** Upload a CSV or Excel (.xlsx; legacy .xls is not supported —
 re-save as .xlsx) with a header row → "Read Headers" → map columns to
 fields (or "— Skip —") → Import. The result shows imported/skipped counts,

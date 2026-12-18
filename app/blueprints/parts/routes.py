@@ -6,7 +6,7 @@ from typing import Optional
 from bson import ObjectId
 from flask import request, redirect, url_for, flash, session, jsonify
 
-from app.utils import audit_log
+from app.utils import audit_log, table_export
 from app.blueprints.main.routes import _render_app_page
 from app.extensions import get_master_db, get_mongo_client
 from app.utils.auth import login_required, SESSION_TENANT_ID, SESSION_USER_ID
@@ -61,6 +61,7 @@ from app.blueprints.parts.services.costing import (
     reverse_weighted_average_cost,
     weighted_average_cost,
 )
+from app.blueprints.parts.services import list_export
 from app.blueprints.parts.services.email_orders import (
     confirm_email_order,
     count_unconfirmed as count_unconfirmed_email_orders,
@@ -733,35 +734,41 @@ def parts_page():
     date_from = date_filters["date_from"]
     date_to = date_filters["date_to"]
 
-    parts_page_num, parts_per_page = get_pagination_params(
+    # ?export=csv|xlsx — таблица активной вкладки файлом: её блок ниже собирает
+    # строки как обычно (поиск, фильтры, сортировка), только все страницы
+    # сразу, и отдаёт файл вместо шаблона. То, что нужно одному шаблону
+    # (итоги, справочники модалок), при экспорте не считается.
+    export_fmt = table_export.requested()
+
+    parts_page_num, parts_per_page = table_export.list_pagination(
         request.args,
         default_per_page=20,
         max_per_page=100,
         page_key="parts_page",
         per_page_key="parts_per_page",
     )
-    orders_page_num, orders_per_page = get_pagination_params(
+    orders_page_num, orders_per_page = table_export.list_pagination(
         request.args,
         default_per_page=20,
         max_per_page=100,
         page_key="orders_page",
         per_page_key="orders_per_page",
     )
-    cores_page_num, cores_per_page = get_pagination_params(
+    cores_page_num, cores_per_page = table_export.list_pagination(
         request.args,
         default_per_page=20,
         max_per_page=100,
         page_key="cores_page",
         per_page_key="cores_per_page",
     )
-    core_returns_page_num, core_returns_per_page = get_pagination_params(
+    core_returns_page_num, core_returns_per_page = table_export.list_pagination(
         request.args,
         default_per_page=20,
         max_per_page=100,
         page_key="core_returns_page",
         per_page_key="core_returns_per_page",
     )
-    payments_page_num, payments_per_page = get_pagination_params(
+    payments_page_num, payments_per_page = table_export.list_pagination(
         request.args,
         default_per_page=20,
         max_per_page=100,
@@ -862,7 +869,8 @@ def parts_page():
         if level_filter:
             parts_query = {"$and": [parts_query, level_filter]}
 
-        parts_totals = _get_parts_inventory_totals(parts_coll, parts_query)
+        if not export_fmt:
+            parts_totals = _get_parts_inventory_totals(parts_coll, parts_query)
 
         parts_in_stock, pagination = paginate_find(
             parts_coll,
@@ -870,26 +878,29 @@ def parts_page():
             get_sort_params(request.args, [("part_number", 1), ("description", 1), ("created_at", -1)], ["part_number", "description", "reference", "in_stock", "average_cost", "last_price", "created_at"]),
             parts_page_num,
             parts_per_page,
+            projection=list_export.PART_EXPORT_PROJECTION if export_fmt else None,
         )
 
     # 2) Reference lists for modal selects
     vendors = []
     categories = []
     locations = []
+    # В файле справочники нужны только вкладке Parts — именами в её строках.
+    load_reference_lists = not export_fmt or active_tab == "parts"
 
-    if vendors_coll is not None:
+    if vendors_coll is not None and load_reference_lists:
         vendors = list(
             vendors_coll.find({"is_active": {"$ne": False}})
             .sort([("name", 1), ("company_name", 1), ("created_at", -1)])
         )
 
-    if cats_coll is not None:
+    if cats_coll is not None and load_reference_lists:
         categories = list(
             cats_coll.find({"is_active": {"$ne": False}})
             .sort([("name", 1), ("created_at", -1)])
         )
 
-    if locs_coll is not None:
+    if locs_coll is not None and load_reference_lists:
         # Дерево локаций: name = полный путь ("Warehouse › Rack › Bin"),
         # depth — для отступов в select'ах.
         locations = [
@@ -953,6 +964,9 @@ def parts_page():
             breakdown.sort(key=lambda x: x["name"].lower())
             p["locations_breakdown"] = breakdown
 
+            if export_fmt:
+                continue  # edit_payload ниже — данные модалки правки, файлу не нужны
+
             misc_charges_safe = []
             for charge in (p.get("misc_charges") or []):
                 if not isinstance(charge, dict):
@@ -1011,6 +1025,9 @@ def parts_page():
                     if m.get("_id") != p.get("_id")
                 )
 
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "parts", parts_in_stock)
+
     last_order_id = session.get("last_parts_order_id")
 
     # Get orders list for Orders tab
@@ -1067,7 +1084,8 @@ def parts_page():
         elif orders_search_filter:
             orders_query = {"$and": [orders_query, orders_search_filter]}
 
-        orders_totals = _get_parts_orders_totals(orders_coll, orders_query)
+        if not export_fmt:
+            orders_totals = _get_parts_orders_totals(orders_coll, orders_query)
 
         orders_rows, orders_pagination = paginate_find(
             orders_coll,
@@ -1075,7 +1093,8 @@ def parts_page():
             get_sort_params(request.args, [("order_date", -1), ("created_at", -1)], ["order_number", "status", "order_date", "created_at"]),
             orders_page_num,
             orders_per_page,
-            projection={
+            # В файл уходят все страницы: заказ читается без полных позиций.
+            projection=list_export.ORDER_EXPORT_PROJECTION if export_fmt else {
                 "_id": 1,
                 "vendor_id": 1,
                 "order_number": 1,
@@ -1096,7 +1115,8 @@ def parts_page():
             },
         )
 
-        unconfirmed_orders_count = count_unconfirmed_email_orders(orders_coll, shop["_id"])
+        if not export_fmt:
+            unconfirmed_orders_count = count_unconfirmed_email_orders(orders_coll, shop["_id"])
 
         # Get vendor names for orders
         vendor_ids = [o.get("vendor_id") for o in orders_rows if o.get("vendor_id")]
@@ -1183,6 +1203,9 @@ def parts_page():
                 "source_from": str(((order.get("source") or {}).get("from_email")) or "") if isinstance(order.get("source"), dict) else "",
             })
 
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "orders", orders_list)
+
     # Payments tab list
     payments_list = []
     payments_pagination = None
@@ -1247,7 +1270,8 @@ def parts_page():
         elif payments_search_filter:
             payments_query = {"$and": [payments_query, payments_search_filter]}
 
-        payments_totals = _get_parts_orders_payment_totals(payments_coll, payments_query)
+        if not export_fmt:
+            payments_totals = _get_parts_orders_payment_totals(payments_coll, payments_query)
         payment_rows, payments_pagination = paginate_find(
             payments_coll,
             payments_query,
@@ -1292,6 +1316,11 @@ def parts_page():
                     "created_at": _fmt_preferred_dt_label(pay.get("payment_date"), pay.get("created_at")),
                 }
             )
+
+        # Файл — таблица платежей; справочный блок «Vendor credits» ниже в него
+        # не входит (возвраты выгружаются со вкладок Parts Orders и Cores Returns).
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "payments", payments_list)
 
         # ── Кредиты вендоров: возвраты запчастей и коров. Деньги, которые
         # должны вернуться нам. Только отображение: в Payments Total и в
@@ -1418,6 +1447,9 @@ def parts_page():
                 }
             )
 
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "cores", cores_list)
+
     # Cores Returns tab: журнал возвратов ядер вендорам (core_returns).
     core_returns_list = []
     core_returns_pagination = None
@@ -1483,11 +1515,14 @@ def parts_page():
                 }
             )
 
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "cores_returns", core_returns_list)
+
     # Stocktakes tab (инвентаризации)
     stocktakes_list = []
     stocktakes_pagination = None
     if active_tab == "stocktakes" and parts_coll is not None:
-        st_page_num, st_per_page = get_pagination_params(
+        st_page_num, st_per_page = table_export.list_pagination(
             request.args,
             default_per_page=20,
             max_per_page=100,
@@ -1526,6 +1561,9 @@ def parts_page():
                 "overage_value": float(st_totals.get("overage_value") or 0.0),
                 "created_label": format_date_mmddyyyy(st.get("created_at")),
             })
+
+        if export_fmt:
+            return list_export.send_tab(export_fmt, "stocktakes", stocktakes_list)
 
     # parts.view_costs: без него закупочные цены/себестоимость не уходят в
     # шаблон вовсе (edit_payload модалки, колонки, итоги).

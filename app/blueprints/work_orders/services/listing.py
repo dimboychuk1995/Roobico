@@ -193,6 +193,7 @@ def get_work_orders_list(
     unit_id: ObjectId | None = None,
     exclude_in_work: bool = False,
     group_cond: dict | None = None,
+    with_totals: bool = True,
 ):
     query = _build_work_orders_query(
         shop_db,
@@ -213,7 +214,9 @@ def get_work_orders_list(
     # in-work WO вынесены в закреплённую группу сверху, в сводку они не
     # входят: работа ещё идёт, суммы в них не окончательные и к оплате не
     # предъявлены. Где группы нет (мобильный список) — сводка по всему списку.
-    totals_summary = get_work_orders_totals(shop_db, query)
+    # with_totals=False — экспорт списка порциями: сводка там не нужна, а её
+    # агрегат шёл бы по всей выборке на каждую порцию.
+    totals_summary = get_work_orders_totals(shop_db, query) if with_totals else {}
 
     sort_params = get_sort_params(
         request.args,

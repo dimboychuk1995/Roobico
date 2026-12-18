@@ -1,7 +1,7 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_btn, attachments_modal with context %}
 {% from "components/unit_recalls.html" import unit_recalls_btn, unit_recalls_modal %}
-{% from "components/ui.html" import empty_state, wo_status_badge %}
+{% from "components/ui.html" import empty_state, wo_status_badge, export_menu %}
 {% from "components/annual_inspection.html" import annual_inspection_btn, annual_inspection_modal with context %}
 {% block page_title %}Unit Details{% endblock %}
 
@@ -138,6 +138,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('customers.customer_unit_details_page', customer_id=customer_id, unit_id=unit.id, tab='work_orders') }}">Reset</a>
+                {{ export_menu(params={"tab": "work_orders"}) }}
               </div>
             </div>
           </div>

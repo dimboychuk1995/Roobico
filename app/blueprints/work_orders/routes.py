@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from flask import current_app, g, request, session, redirect, url_for, flash, jsonify, render_template, make_response
 
-from app.utils import audit_log
+from app.utils import audit_log, table_export
 from app.blueprints.work_orders import work_orders_bp
 from app.blueprints.main.routes import _render_app_page
 from app.extensions import get_master_db, get_mongo_client, csrf
@@ -34,6 +34,7 @@ from app.blueprints.work_orders.services.inspections import (
     annual_inspection_checklist,
 )
 from app.blueprints.customers.services import groups as customer_groups
+from app.blueprints.work_orders.services import list_export
 from app.blueprints.work_orders.services.listing import (
     _paginate_by_customer,
     get_estimates_list,
@@ -486,6 +487,25 @@ def work_orders_page():
     group_filt, groups, group_filter = customer_groups.load_group_filter(shop_db, shop["_id"], request.args)
     group_cond = customer_groups.work_orders_condition(shop_db, shop["_id"], group_filt, groups)
 
+    # ?export=csv|xlsx — тот же список файлом: все страницы текущего поиска.
+    export_fmt = table_export.requested()
+    if export_fmt:
+        return table_export.send(
+            export_fmt,
+            "work_orders",
+            list_export.WORK_ORDER_COLUMNS,
+            list_export.work_orders_rows(
+                shop_db,
+                shop["_id"],
+                q=q,
+                paid_status=paid_status,
+                created_from=created_from,
+                created_to_exclusive=created_to_exclusive,
+                group_cond=group_cond,
+            ),
+            sheet_title="Work Orders",
+        )
+
     page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
     # In-work WO (механик взял, done не нажал) выносятся в выделенную группу
     # сверху таблицы и исключаются из основного списка — без дублей.
@@ -548,6 +568,24 @@ def estimates_api():
     page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
 
     group_filt, groups, _group_ctx = customer_groups.load_group_filter(shop_db, shop["_id"], request.args)
+    group_cond = customer_groups.work_orders_condition(shop_db, shop["_id"], group_filt, groups)
+
+    # ?export=csv|xlsx — вкладка Estimates файлом: все страницы текущего поиска.
+    export_fmt = table_export.requested()
+    if export_fmt:
+        return table_export.send(
+            export_fmt,
+            "estimates",
+            list_export.ESTIMATE_COLUMNS,
+            list_export.estimates_rows(
+                shop_db,
+                shop["_id"],
+                q=q,
+                created_from=created_from,
+                created_to_exclusive=created_to_exclusive,
+                group_cond=group_cond,
+            ),
+        )
 
     estimates, pagination = get_estimates_list(
         shop_db,
@@ -557,7 +595,7 @@ def estimates_api():
         q=q,
         created_from=created_from,
         created_to_exclusive=created_to_exclusive,
-        group_cond=customer_groups.work_orders_condition(shop_db, shop["_id"], group_filt, groups),
+        group_cond=group_cond,
     )
 
     return jsonify({
@@ -2198,7 +2236,9 @@ def api_get_all_payments():
     if group_cond:
         payments_query = append_and_filter(payments_query, group_cond)
 
-    page, per_page = get_pagination_params(
+    # ?export=csv|xlsx — вкладка Payments файлом: вся выборка одной «страницей».
+    export_fmt = table_export.requested()
+    page, per_page = table_export.list_pagination(
         request.args, default_per_page=50, max_per_page=200,
         page_key="payments_page", per_page_key="payments_per_page",
     )
@@ -2309,6 +2349,12 @@ def api_get_all_payments():
         }
         for p in payments
     ]
+
+    if export_fmt:
+        return table_export.send(
+            export_fmt, "work_order_payments", list_export.PAYMENT_COLUMNS, payment_list,
+            sheet_title="Payments",
+        )
 
     return jsonify({
         "ok": True,

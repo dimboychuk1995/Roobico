@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_modal with context %}
-{% from "components/ui.html" import empty_state, wo_status_badge, group_filter_control, nothing_to_pay_note %}
+{% from "components/ui.html" import empty_state, wo_status_badge, group_filter_control, nothing_to_pay_note, export_menu %}
 
 {% block page_title %}Work Orders{% endblock %}
 
@@ -176,6 +176,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('work_orders.work_orders_page') }}">Reset</a>
+                {{ export_menu() }}
               </div>
             </div>
           </div>
@@ -301,6 +302,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('work_orders.work_orders_page') }}">Reset</a>
+                {{ export_menu(endpoint='work_orders.api_get_all_payments') }}
               </div>
             </div>
           </div>
@@ -356,6 +358,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('work_orders.work_orders_page') }}">Reset</a>
+                {{ export_menu(endpoint='work_orders.estimates_api') }}
               </div>
             </div>
           </div>

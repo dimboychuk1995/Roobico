@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_btn, attachments_modal with context %}
-{% from "components/ui.html" import empty_state, payment_status_badge, status_badge %}
+{% from "components/ui.html" import empty_state, payment_status_badge, status_badge, export_menu %}
 {# Полная модалка парта включается ниже явно — флаг не даёт components/parts_order_modal.html включить её второй раз #}
 {% set part_modal_included = true %}
 
@@ -76,6 +76,9 @@
         <div class="col-auto">
           <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('parts.parts_page', tab='parts') }}">Reset</a>
         </div>
+      {% endif %}
+      {% if can_export_lists() %}
+        <div class="col-auto ms-auto">{{ export_menu(params={"tab": "parts"}) }}</div>
       {% endif %}
     </form>
 
@@ -341,6 +344,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('parts.parts_page', tab='orders') }}">Reset</a>
+                {{ export_menu(params={"tab": "orders"}) }}
               </div>
             </div>
           </div>
@@ -566,6 +570,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('parts.parts_page', tab='payments') }}">Reset</a>
+                {{ export_menu(params={"tab": "payments"}) }}
               </div>
             </div>
           </div>
@@ -700,6 +705,9 @@
               <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('parts.parts_page', tab='cores') }}">Reset</a>
             </div>
           {% endif %}
+          {% if can_export_lists() %}
+            <div class="col-auto ms-auto">{{ export_menu(params={"tab": "cores"}) }}</div>
+          {% endif %}
         </form>
 
         {% if cores and cores|length > 0 %}
@@ -816,6 +824,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('parts.parts_page', tab='cores_returns') }}">Reset</a>
+                {{ export_menu(params={"tab": "cores_returns"}) }}
               </div>
             </div>
           </div>
@@ -891,10 +900,16 @@
             each entered quantity is compared against the system stock at the moment of counting,
             and adjustments are applied as deltas when the stocktake is completed.
           </div>
-          {% if "parts.adjust_stock" in user_permissions %}
-          <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#stocktakeCreateModal">
-            <i class="bi bi-clipboard-check me-1"></i> New Stocktake
-          </button>
+          {% if can_export_lists() or "parts.adjust_stock" in user_permissions %}
+          <div class="d-flex align-items-center gap-2">
+            {# Кнопки стоят под описанием у левого края — меню открывается вправо. #}
+            {{ export_menu(params={"tab": "stocktakes"}, align="start") }}
+            {% if "parts.adjust_stock" in user_permissions %}
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#stocktakeCreateModal">
+              <i class="bi bi-clipboard-check me-1"></i> New Stocktake
+            </button>
+            {% endif %}
+          </div>
           {% endif %}
         </div>
 

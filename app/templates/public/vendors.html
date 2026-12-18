@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_btn, attachments_modal with context %}
-{% from "components/ui.html" import search_bar, pagination_controls, empty_state, website_link %}
+{% from "components/ui.html" import search_bar, pagination_controls, empty_state, website_link, export_menu %}
 
 {% block page_title %}Vendors{% endblock %}
 
@@ -117,7 +117,7 @@
     {{ search_bar(q, placeholder="Search vendors by any field...", status=status,
                   status_labels={"active": "Active vendors", "inactive": "Inactive vendors", "all": "All vendors"},
                   status_title="Inactive vendors are hidden from parts orders; use Restore to bring one back",
-                  hidden=({"view": "vendors"} if can_view_credentials else none)) }}
+                  hidden=({"view": "vendors"} if can_view_credentials else none), export=True) }}
 
     {% if vendors and vendors|length > 0 %}
       <div class="table-responsive">
@@ -367,6 +367,9 @@
           </div>
           <div class="col-12 col-md-2 col-lg d-flex align-items-center gap-2 justify-content-lg-end justify-content-center">
             <button type="button" class="btn btn-sm btn-outline-secondary" id="vendorOrdersDateReset">Reset</button>
+            {# Ссылки меню подставляет vendors.js при каждой загрузке окна:
+               вендор и даты — состояние окна, а не адрес страницы. #}
+            {{ export_menu(endpoint='vendors.vendors_api_part_orders', params={'vendor_id': 'vendor'}) }}
           </div>
         </div>
 

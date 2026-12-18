@@ -4,6 +4,7 @@
 <ul>
   <li>Downloading all records of an entity as CSV or Excel.</li>
   <li>Round-tripping to another shop.</li>
+  <li>The Export button on the lists: the filtered list you are looking at, as a file.</li>
 </ul>
 {% endcall %}
 
@@ -19,6 +20,36 @@
 <p>
   Export columns match the import fields, so a file exported from one shop imports into another with automatic column mapping — except
   units, which are imported per customer: split a whole-shop units export by the Customer Name column and import one file per customer.
+</p>
+
+<h2>Exporting the list you are looking at</h2>
+<p>
+  The main lists have their own {{ ui("Export") }} button next to the filters: Work Orders (Work Orders, Payments and Estimates tabs),
+  Parts, Customers (the list and the tabs of a customer's page) and Vendors. It needs the same
+  {{ perm("import_export.export", "Run data exports") }} permission; without it the button is not shown.
+</p>
+<ol>
+  <li>Set up the list: type the search, pick the dates, the status and the other filters.</li>
+  <li>Click {{ ui("Export") }} and choose <strong>Excel (.xlsx)</strong> or <strong>CSV (.csv)</strong>.</li>
+  <li>The file is saved to the computer; the page stays where it was.</li>
+</ol>
+<p>
+  The file holds exactly what the list shows for that search and those filters, in the same order — but <strong>every page</strong>, not
+  only the one on screen. Money comes as plain numbers Excel can sum, dates as real dates, and cells that pack several things on screen are
+  split into separate columns. The Excel file has a header that stays in place and filter arrows on every column. Hiding columns with the
+  Columns button changes only the screen — the file always has every column.
+</p>
+<table>
+  <thead><tr><th></th><th>Export on a list</th><th>Import / Export → Download</th></tr></thead>
+  <tbody>
+    <tr><td>What is in the file</td><td>What the current search and filters show</td><td>Every record of the entity</td></tr>
+    <tr><td>Columns</td><td>The list's columns, made for reading and summing</td><td>The import fields — the file can be imported back</td></tr>
+    <tr><td>Use it to</td><td>Send someone what you are looking at</td><td>Back up or move the whole base</td></tr>
+  </tbody>
+</table>
+<p>
+  One file holds up to 20,000 rows; a bigger list asks you to narrow the search or the dates — nothing is cut off silently. Vendor portal
+  logins and passwords are never exported.
 </p>
 
 {% call tip("Backups") %}

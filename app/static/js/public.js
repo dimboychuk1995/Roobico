@@ -1860,3 +1860,106 @@
     }
   });
 })();
+
+// Экспорт списка в CSV / Excel (макрос export_menu, components/ui.html).
+// Ссылка ведёт на тот же адрес, что и таблица, с ?export=csv|xlsx — сервер
+// отдаёт файл со всеми строками текущего поиска (app/utils/table_export.py).
+// Файл забираем fetch'ем: страница не уходит, а отказ сервера (нет права,
+// слишком много строк, сессия истекла) показываем сообщением, а не чужой
+// страницей. Один обработчик на документ — меню перерисовывается вместе со
+// списком при мягкой подмене контента. Без JS ссылка работает сама.
+(function () {
+  "use strict";
+  if (window.__tableExportBound) return;
+  window.__tableExportBound = true;
+
+  function fileNameFrom(response, fallback) {
+    var header = response.headers.get("Content-Disposition") || "";
+    var match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+    if (match && match[1]) {
+      try { return decodeURIComponent(match[1]); } catch (e) { return match[1]; }
+    }
+    return fallback;
+  }
+
+  function showError(text) {
+    if (window.appAlert) window.appAlert(text, "error");
+    else window.alert(text);
+  }
+
+  async function errorText(response) {
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      // Сервер не успел собрать файл за отведённое время.
+      return "The export took too long. Narrow the search or the dates and export again.";
+    }
+    var text = "Could not export this list (" + response.status + ").";
+    try {
+      var data = await response.json();
+      if (data && data.error === "forbidden") {
+        text = "You do not have permission to export lists. Ask the owner for \"Run data exports\".";
+      } else if (data && (data.message || data.error)) {
+        text = String(data.message || data.error);
+      }
+    } catch (e) { /* ответ не JSON — остаётся общий текст */ }
+    return text;
+  }
+
+  async function exportList(link) {
+    var menu = link.closest("[data-table-export]");
+    var toggle = menu ? menu.querySelector('[data-bs-toggle="dropdown"]') : null;
+    var busyOwner = menu || link;
+    if (busyOwner.dataset.busy === "1") return;
+    busyOwner.dataset.busy = "1";
+
+    var icon = toggle ? toggle.querySelector("i") : null;
+    var iconClass = icon ? icon.className : "";
+    if (toggle) {
+      toggle.disabled = true;
+      if (window.bootstrap && window.bootstrap.Dropdown) {
+        window.bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+      }
+    }
+    if (icon) icon.className = "spinner-border spinner-border-sm me-1";
+
+    var format = link.getAttribute("data-export-format") || "csv";
+    try {
+      var response = await fetch(link.getAttribute("href"), {
+        headers: { "Accept": "text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json" },
+        credentials: "same-origin"
+      });
+      if (!response.ok) throw new Error(await errorText(response));
+      var type = (response.headers.get("Content-Type") || "").toLowerCase();
+      if (type.indexOf("text/html") !== -1) {
+        // Вместо файла пришла страница — сессия истекла, сервер отправил на вход.
+        throw new Error("Your session has expired. Reload the page, sign in and export again.");
+      }
+      if (type.indexOf("application/json") !== -1) throw new Error(await errorText(response));
+
+      var blob = await response.blob();
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = fileNameFrom(response, "export." + format);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (err) {
+      // TypeError — запрос не дошёл до сервера (нет сети, соединение оборвано).
+      showError(err instanceof TypeError
+        ? "Could not reach the server. Check the connection and export again."
+        : ((err && err.message) || "Could not export this list."));
+    } finally {
+      if (icon) icon.className = iconClass;
+      if (toggle) toggle.disabled = false;
+      delete busyOwner.dataset.busy;
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target && event.target.closest ? event.target.closest(".js-table-export") : null;
+    if (!link) return;
+    event.preventDefault();
+    exportList(link);
+  });
+})();

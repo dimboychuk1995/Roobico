@@ -40,6 +40,40 @@ Categories, storage locations and pricing scales are configured on
 - Footer: **"Total inventory cost"** (Σ stock × avg cost) and **"Total core
   cost"** — they count the parts shown by the current filter (inactive parts
   are not in the default totals).
+- **Export** (button on the right of the search row) — downloads the parts
+  list as **Excel (.xlsx)** or **CSV (.csv)**: every part the search, the
+  status filter and the Stock level filter show, **all pages**, in the
+  order on screen (file parts_<date>.xlsx). Columns: Part #, Description,
+  Reference, Cross refs, In stock, Unit, Tracks inventory (Yes / No), Min
+  stock, Stock level (Below min / Near min), Avg cost, Last price, Last
+  price order #, Vendor, Category, Location, Status (Active / Inactive).
+  - What the screen folds into one cell is split up: the quantity is a
+    plain number in **In stock**, the unit of measure is in **Unit**, the
+    minimum is in **Min stock** (empty when the part has no minimum) and
+    the badge is in **Stock level**. A part that does not track inventory
+    has an empty In stock and "No" in Tracks inventory.
+  - **Location** of a part whose stock is split reads "Shelf A × 3;
+    Shelf B × 1".
+  - **Avg cost / Last price / Last price order #** are in the file only
+    with "View part costs" — same as on the page.
+  - The selling price is not a column of the Parts table, so it is not in
+    this file; the file from Sidebar → Import / Export → Parts has it.
+  - Needs **"Run data exports"**; without it the button is hidden. Full
+    rules: "Export button on the lists" in the Settings help.
+- **Every other tab of the Parts page has the same Export button**, each
+  downloads its own table with its own search / dates:
+  - **Parts Orders** and **Parts Orders Payments** — see "Exporting
+    orders and payments" in the Parts Orders help.
+  - **Cores** (cores_<date>): Part #, Description, Core Cost, Quantity,
+    Updated. **Cores Returns** (core_returns_<date>): Part #, Description,
+    Qty, Core Cost, Credit, Vendor, Notes, Returned. Core Cost and Credit
+    need "View part costs".
+  - **Stocktakes** (stocktakes_<date>): Stocktake #, Name, Scope location,
+    Scope category, Status, Counted, Items, Shortage, Overage, Created —
+    all stocktakes of the shop (this tab has no search). Both Scope
+    columns empty = the whole warehouse; Shortage / Overage are filled
+    only for completed stocktakes. This is the list of stocktakes, not
+    the counted lines of one stocktake.
 
 ### Minimum stock (reorder points): "Below min" and "Near min"
 

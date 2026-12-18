@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/attachments.html" import attachments_block, attachments_btn, attachments_modal with context %}
-{% from "components/ui.html" import empty_state, wo_status_badge, customer_group_field %}
+{% from "components/ui.html" import empty_state, wo_status_badge, customer_group_field, export_menu %}
 {% from "components/annual_inspection.html" import annual_inspection_btn, annual_inspection_modal with context %}
 {% from "components/unit_create_modal.html" import unit_create_modal with context %}
 {% block page_title %}Customer Details{% endblock %}
@@ -159,6 +159,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('customers.customer_details_page', customer_id=customer_id, tab='work_orders') }}">Reset</a>
+                {{ export_menu(params={"tab": "work_orders"}) }}
               </div>
             </div>
           </div>
@@ -252,8 +253,13 @@
               <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('customers.customer_details_page', customer_id=customer_id, tab='units') }}">Reset</a>
             </div>
           {% endif %}
+          {# Export и Add Unit прижаты вправо: ms-auto — у первой из показанных кнопок. #}
+          {% set can_export_units = can_export_lists() %}
+          {% if can_export_units %}
+            <div class="col-auto ms-auto">{{ export_menu(params={"tab": "units"}) }}</div>
+          {% endif %}
           {% if can_add_unit %}
-            <div class="col-auto ms-auto">
+            <div class="col-auto{% if not can_export_units %} ms-auto{% endif %}">
               <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#createUnitModal">
                 <i class="bi bi-plus-lg me-1"></i>Add Unit
               </button>
@@ -342,6 +348,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('customers.customer_details_page', customer_id=customer_id, tab='payments') }}">Reset</a>
+                {{ export_menu(params={"tab": "payments"}) }}
               </div>
             </div>
           </div>
@@ -447,6 +454,7 @@
               </div>
               <div class="col-12 col-md-2 col-lg d-flex align-items-center justify-content-lg-end justify-content-center wo-reset-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('customers.customer_details_page', customer_id=customer_id, tab='estimates') }}">Reset</a>
+                {{ export_menu(params={"tab": "estimates"}) }}
               </div>
             </div>
           </div>

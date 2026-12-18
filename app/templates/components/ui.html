@@ -16,8 +16,10 @@
   скрытыми полями и сохраняются кнопкой Reset.
   group_filter — фильтр по группам клиентов (см. group_filter_control);
   None — групп в магазине нет, фильтр не рисуется.
+  export — кнопка «Export» справа (см. export_menu): роут списка должен
+  отдавать файл по ?export=csv|xlsx.
 #}
-{% macro search_bar(q, placeholder="Search...", status=None, status_labels=None, status_title=None, hidden=None, group_filter=None) %}
+{% macro search_bar(q, placeholder="Search...", status=None, status_labels=None, status_title=None, hidden=None, group_filter=None, export=False) %}
 <form method="get" class="row g-2 align-items-center mb-3">
   {% for hidden_name, hidden_value in (hidden or {}).items() %}
   <input type="hidden" name="{{ hidden_name }}" value="{{ hidden_value }}" />
@@ -49,6 +51,9 @@
       <a class="btn btn-sm btn-outline-secondary"
          href="{{ url_for(request.endpoint, **dict(request.view_args, **(hidden or {}))) }}">Reset</a>
     </div>
+  {% endif %}
+  {% if export and can_export_lists() %}
+    <div class="col-auto ms-auto">{{ export_menu() }}</div>
   {% endif %}
 </form>
 {% endmacro %}
@@ -144,6 +149,46 @@
     —
   {%- endif -%}
 {%- endmacro %}
+
+{#
+  export_menu: кнопка «Export» списка — CSV или Excel всего, что сейчас
+  выдал поиск (все страницы, не только открытая). Файл отдаёт тот же роут,
+  что рисует таблицу, по ?export=csv|xlsx (app/utils/table_export.py),
+  поэтому ссылка — текущий адрес со всеми фильтрами и сортировкой.
+    endpoint — когда строки таблицы отдаёт другой роут (вкладка грузится
+               по API); по умолчанию роут самой страницы;
+    params   — параметры поверх текущих (например {"tab": "orders"});
+    align    — к какому краю кнопки прижато меню: "end" (кнопка справа,
+               по умолчанию) или "start" — когда кнопка стоит у левого
+               края страницы, иначе меню уходит под сайдбар.
+  Рисуется только с правом import_export.export (can_export_lists — глобал
+  Jinja из app/__init__.py: макрос импортируют без контекста). Скачивание
+  без ухода со страницы и показ ошибок — public.js (js-table-export).
+  Ставится в строку фильтров списка, обычно последней колонкой (col-auto).
+#}
+{% macro export_menu(endpoint=None, params=None, align="end") %}
+{% if can_export_lists() %}
+  {% set base = dict(request.view_args or {}, **request.args.to_dict()) %}
+  {% set _ = base.update(params or {}) %}
+  <div class="btn-group" data-table-export>
+    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
+            data-bs-toggle="dropdown" aria-expanded="false"
+            title="Download this list as a file: everything the current search and filters show, all pages">
+      <i class="bi bi-download me-1"></i>Export
+    </button>
+    <ul class="dropdown-menu{% if align != 'start' %} dropdown-menu-end{% endif %}">
+      <li>
+        <a class="dropdown-item js-table-export" data-export-format="xlsx"
+           href="{{ url_for(endpoint or request.endpoint, **dict(base, export='xlsx')) }}">Excel (.xlsx)</a>
+      </li>
+      <li>
+        <a class="dropdown-item js-table-export" data-export-format="csv"
+           href="{{ url_for(endpoint or request.endpoint, **dict(base, export='csv')) }}">CSV (.csv)</a>
+      </li>
+    </ul>
+  </div>
+{% endif %}
+{% endmacro %}
 
 {# Пагинация Prev/Next. Сохраняет ВСЕ текущие query-параметры страницы
    (поиск, сортировку, фильтры), меняя только page. #}

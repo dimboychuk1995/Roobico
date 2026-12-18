@@ -34,6 +34,21 @@ from the location's **email inbox** (orders marked **Not confirmed** — see
 - Clicking a vendor name opens **Vendor Orders** — their orders with a date
   filter and totals: Orders, Total Amount, Paid, Unpaid, Received,
   Not Received. There is no separate vendor page — this popup is it.
+- **Export** (button on the right of the search row of the Vendors list)
+  downloads the vendors as **Excel (.xlsx)** or **CSV (.csv)**: every
+  vendor the search and the status filter show, all pages (file
+  vendors_<date>.xlsx). Columns: Name, Phone, Email, Website, Primary
+  Contact, Address, Notes, Balance, Status. Phone / Email belong to the
+  main contact; **Balance** (unpaid total of the vendor's orders) is in
+  the file only with "View parts orders", as on the page.
+  - The **Vendor Orders** window has its own Export next to Reset: the
+    orders of that one vendor for the dates chosen in the window, all
+    pages — Order #, Created, Status, Items, Amount (file
+    vendor_orders_<date>.xlsx).
+  - **Portal logins are never exported**: the Portal logins tab has no
+    Export button and no file ever contains a vendor's login or password.
+  - Needs **"Run data exports"**; without it the button is hidden. Full
+    rules: "Export button on the lists" in the Settings help.
 
 ### Vendor portal logins & passwords
 
@@ -387,6 +402,39 @@ a payment can be deleted there, the order balance re-syncs automatically.
 Who the shop owes: **Reports → Vendor Balances** (per vendor: Orders, Total,
 Paid, Outstanding). Spending breakdown by type: **Reports → Parts Orders
 Summary** (Parts / Cores / Shop Supply / Tools / Utilities / Pmt to Svc).
+
+## Exporting orders and payments
+
+The **Parts Orders** and **Parts Orders Payments** tabs have an **Export**
+button next to Reset: it downloads the table of the tab as **Excel
+(.xlsx)** or **CSV (.csv)** — every row the search, the status filter and
+the dates show, **all pages**, in the order on screen.
+
+- **Parts Orders** (file parts_orders_<date>.xlsx): Order #, Type, Return
+  for order #, WO #, Vendor Bill, Vendor, Items, Total, Paid, Balance,
+  Invoice, Status, Date.
+  - **Type** is Order or Return. A return row has the number of the order
+    it returns in **Return for order #**, a **negative Total**, empty Paid
+    and Balance, and Invoice "Credit" — so a sum of the Total column is
+    purchases minus returns, like the footer of the tab.
+  - **Invoice** is the payment state (Paid / Partially Paid / Unpaid /
+    Credit); **Status** is the delivery state (Ordered / Received /
+    Returned / Not confirmed). **Items** is the number of lines in the
+    order, **WO #** the linked work order.
+  - Total − Paid = Balance for every normal order.
+  - The lines of an order (which parts, at what price) are not in this
+    file — it is one row per order. Open the order to see its lines.
+- **Parts Orders Payments** (file parts_order_payments_<date>.xlsx): Order
+  #, Vendor, Order Status, Amount, Method, Date, Notes — one row per
+  payment. The **Vendor credits** block under the table is not part of
+  the file: returns are exported from the Parts Orders tab (status filter
+  → Returns) and core returns from the Cores Returns tab.
+- To export **one vendor's** orders either type the vendor name in the
+  search of the Parts Orders tab and export, or open the vendor on the
+  Vendors page and use Export in the Vendor Orders window.
+- Needs **"Run data exports"** (Import / Export group in Settings →
+  Roles); without it the button is hidden. Up to 20,000 rows per file.
+  Full rules: "Export button on the lists" in the Settings help.
 
 ## Returns to vendor
 

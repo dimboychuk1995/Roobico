@@ -999,6 +999,79 @@ units, which are imported per customer: split a whole-shop units export by
 the Customer Name column and import one file per customer (rows of another
 customer are skipped with a reason).
 
+**Download the list I am looking at (Excel or CSV).** Set the search,
+filters and dates so the list shows what you need → click **Export** next
+to the search box / Reset → **Excel (.xlsx)** or **CSV (.csv)**. The file
+has every row of the result — all pages, not just the one on screen — and
+lands in the browser's Downloads folder. The button is on Work Orders (all
+three tabs), Parts (all six tabs), Customers (the list, the tabs of a
+customer, a unit's work orders) and Vendors (the list and a vendor's Part
+Orders window). It needs the "Run data exports" permission.
+
+**Send the accountant this month's unpaid work orders.** Work Orders →
+paid filter **Unpaid** → dates **This Month** (or a custom range) → Export
+→ Excel. Columns Total, Paid and Balance are numbers, so the accountant
+can sum them. The jobs still in work ("In Work" group) are at the top of
+the file with Status "In Progress" — filter the Status column to drop them
+if only finished unpaid jobs are needed.
+
+**Give a fleet customer the list of their work orders / what they owe.**
+Customers → open the customer → Work Orders tab → set the dates (All Time
+for the whole history) and the paid filter (Unpaid for what they owe) →
+Export. The file is named after the customer and has WO #, Status, Unit,
+Grand Total, Paid, Remaining, Date; the Remaining column is what is still
+owed per work order. For one truck: open the unit → its Work Orders tab →
+Export.
+
+**All payments received in a period.** Work Orders → **Payments** tab →
+pick the dates → Export: WO #, Customer, Amount, Method, Date, Notes — one
+row per payment. For one customer: Customers → the customer → Payments tab
+→ Export.
+
+**Export work orders of one group of customers (e.g. only Fleet).** Work
+Orders → **Groups** filter → tick the group (or "All except" to leave a
+group out) → Export. The file follows the Groups filter like the list
+does.
+
+**A list of parts to reorder.** Parts → Stock level filter **Below
+minimum** (or **Below or near minimum**) → Export → Excel. The file has
+Part #, Description, In stock, Min stock, Vendor and Location for each
+part — sort by Vendor in Excel to split it into orders per vendor.
+
+**The whole parts list with stock and cost for a count or the
+accountant.** Parts → clear the search (Reset) → Export. In stock, Unit,
+Avg cost and Location are separate columns; Avg cost is there only with
+"View part costs". In stock × Avg cost in Excel gives the stock value per
+part.
+
+**What we bought from a vendor / what we owe vendors.** One vendor:
+Vendors → click the vendor name → set the dates in the Part Orders window
+→ Export. All vendors: Parts → Parts Orders tab → paid filter **Unpaid** →
+dates → Export — the Balance column is what is still owed per order;
+returns are separate rows with a negative Total. Payments made to vendors:
+Parts → Parts Orders Payments tab → Export.
+
+**A customer list with phones and emails (for a mailing).** Customers →
+status filter and Groups filter as needed → Export. Columns: Company,
+Group, Contact, Phone, Email, Address, Active, Current Balance — contact,
+phone and email are those of the main contact.
+
+**There is no Export button on the list.** The button is shown only to
+users with **"Run data exports"**: Settings → Roles & Permissions → the
+role → Import / Export group → tick Run data exports (Owner, General
+manager and Manager have it by default). The user must reload the page
+after the role is changed.
+
+**Export says the list has more than 20,000 rows.** One file holds up to
+20,000 rows and is never cut silently. Narrow the dates (for example one
+year at a time) or the search and export in parts.
+
+**Export button vs. Import / Export in the sidebar — which one?** The
+Export button on a list gives exactly what the list shows now, with the
+columns of the table — for reports and checks. Sidebar → Import / Export
+gives ALL records with the import columns — for a backup or moving data
+to another shop; only that file can be imported back.
+
 **Customize any table.** Every table in Roobico is adjustable per user:
 - **Hide / show columns** — hover the table and click the small ⚙ button in
   its top-right corner, then tick the columns you need. At least one column

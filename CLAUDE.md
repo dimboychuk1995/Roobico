@@ -137,6 +137,16 @@ Roobico — мультитенантный SaaS для автосервисов 
     меняется (`same_text`), иначе запись с близнецом нельзя сохранить;
   - `parts_categories.py` — slug категории партов (на коллекции уникальный
     индекс `shop_id + slug`: категория без slug роняет следующую вставку);
+  - `table_export.py` — кнопка **Export** на списках (CSV / Excel): файл
+    отдаёт ТОТ ЖЕ роут, что рисует таблицу, по `?export=csv|xlsx` — с теми же
+    поиском, фильтрами и сортировкой, но без пагинации (`requested()` →
+    `list_pagination()` / `collect_pages()` → `send()` с типизированными
+    `col(...)`). Отдельный запрос «для экспорта» не писать — разойдётся со
+    списком. Право — `import_export.export` поверх права самого списка;
+    кнопка — макрос `export_menu` из `components/ui.html` (или
+    `search_bar(..., export=True)`), скачивание — `public.js`. Колонки
+    себестоимости — только при праве на неё, логины/пароли вендоров не
+    выгружаются никогда;
   - `rate_limit.py`, `permissions.py`, `display_datetime.py`, `contacts.py`;
   - `integrations/` — сторонние интеграции (uAttend): API-ключи шифруются
     Fernet (`storage.py`), часы из `/reports/punch` парсит `uattend_hours.py`.

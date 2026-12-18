@@ -360,6 +360,12 @@
         url += "&date_to=" + encodeURIComponent(ordersState.dateTo);
       }
 
+      // Кнопка Export окна: тот же запрос (вендор и даты — состояние окна,
+      // в адресе страницы их нет), сервер отдаёт все страницы файлом.
+      document.querySelectorAll("#vendorOrdersModal .js-table-export").forEach(function (link) {
+        link.setAttribute("href", url + "&export=" + encodeURIComponent(link.getAttribute("data-export-format") || "csv"));
+      });
+
       var res = await fetch(url, {
         method: "GET",
         headers: { Accept: "application/json" },
