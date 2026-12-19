@@ -177,6 +177,10 @@ def test_hours_chart_actual_and_invoiced_series(client, hours_seed):
     assert "Manager Mike" not in rows
     # 25% часов никому не назначены — отдельная строка, чтобы цифры сходились
     assert rows["Unassigned labor"]["invoiced"] == 1.25
+    # Без uAttend долей смены нет ни в итогах, ни в строках
+    for row in chart["rows"]:
+        assert row["utilization_percent"] is None, row
+        assert row["invoiced_vs_uattend_percent"] is None, row
 
     # Легаси-набор (назначенные часы) остаётся в ответе — тоже с живыми
     # именами из master.users, а не со снимками «Alice» / «Bob» из WO.
@@ -272,6 +276,19 @@ def test_hours_chart_uattend_series_when_connected(client, hours_seed, seed, mon
     assert rows["Random Person"]["actual"] is None
     # Заматченный на механика — часы в строке механика
     assert rows["Alice Wrench"]["uattend"] == 3.0
+
+    # Доли смены по каждому механику — те же формулы, что в итогах
+    assert rows["Alice Wrench"]["utilization_percent"] == 33.33          # 1.0 / 3.0
+    assert rows["Alice Wrench"]["invoiced_vs_uattend_percent"] == 83.33  # 2.5 / 3.0
+    # На смене был, но ни таймеров, ни проданных часов — 0%, а не прочерк
+    assert rows["Random Person"]["utilization_percent"] == 0.0
+    assert rows["Random Person"]["invoiced_vs_uattend_percent"] == 0.0
+    # Часов uAttend у строки нет — делить не на что
+    assert rows["Bob Spanner"]["uattend"] is None
+    assert rows["Bob Spanner"]["utilization_percent"] is None
+    assert rows["Bob Spanner"]["invoiced_vs_uattend_percent"] is None
+    assert rows["Unassigned labor"]["utilization_percent"] is None
+    assert rows["Unassigned labor"]["invoiced_vs_uattend_percent"] is None
     assert rows["Alice Wrench"]["actual"] == 1.0
     assert "Greg Manager" not in rows
 

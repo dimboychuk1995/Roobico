@@ -393,6 +393,23 @@
         td.textContent = value === null || value === undefined ? '—' : asNumber(value).toFixed(2);
         tr.appendChild(td);
       });
+      // Те же доли, что в итогах, — по каждому механику. Без часов uAttend
+      // у строки считать не от чего: прочерк.
+      if (showUattendCol) {
+        ['utilization_percent', 'invoiced_vs_uattend_percent'].forEach((key) => {
+          const td = document.createElement('td');
+          td.className = 'text-end dashboard-hours-uattend-col';
+          const value = row ? row[key] : null;
+          if (value === null || value === undefined) {
+            td.textContent = '—';
+          } else {
+            td.textContent = percent1(value);
+            // «100.0%» как текст встал бы перед «69.8%» — сортировка по числу.
+            td.setAttribute('data-sort-value', String(asNumber(value)));
+          }
+          tr.appendChild(td);
+        });
+      }
       rowsBody.appendChild(tr);
     });
     rowsWrap.style.display = '';

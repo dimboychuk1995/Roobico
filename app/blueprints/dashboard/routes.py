@@ -657,24 +657,24 @@ def _compute_mechanic_hours_metrics(shop_db, shop, created_from, created_to_excl
     invoiced_total = _round2(invoiced_total)
     uattend_total = _round2(uattend_total)
 
+    # Те же две доли — по каждой строке таблицы. У строки без часов uAttend
+    # (нет в табеле, «Unassigned labor») делить не на что — None; механик,
+    # который был на смене, но без таймеров / без проданных часов, — 0%.
+    for row in summary_rows:
+        clocked = (row["uattend"] or 0.0) if uattend_connected else 0.0
+        row["utilization_percent"] = _share_percent(row["actual"], clocked)
+        row["invoiced_vs_uattend_percent"] = _share_percent(row["invoiced"], clocked)
+
     summary = {
         "actual_total": actual_total,
         "invoiced_total": invoiced_total,
         "uattend_total": uattend_total if uattend_connected else None,
         # Invoiced vs Actual: сколько проданных часов на час фактической работы.
-        "efficiency_percent": _round2(invoiced_total / actual_total * 100.0) if actual_total > 0 else None,
+        "efficiency_percent": _share_percent(invoiced_total, actual_total),
         # Actual vs uAttend: какая доля смены ушла в работу по WO.
-        "utilization_percent": (
-            _round2(actual_total / uattend_total * 100.0)
-            if uattend_connected and uattend_total > 0
-            else None
-        ),
+        "utilization_percent": _share_percent(actual_total, uattend_total if uattend_connected else 0.0),
         # Invoiced vs uAttend: сколько продано часов на час смены по табелю.
-        "invoiced_vs_uattend_percent": (
-            _round2(invoiced_total / uattend_total * 100.0)
-            if uattend_connected and uattend_total > 0
-            else None
-        ),
+        "invoiced_vs_uattend_percent": _share_percent(invoiced_total, uattend_total if uattend_connected else 0.0),
     }
 
     return {
@@ -692,6 +692,14 @@ def _compute_mechanic_hours_metrics(shop_db, shop, created_from, created_to_excl
             "rows": summary_rows,
         },
     }
+
+
+def _share_percent(part, whole):
+    """part / whole в процентах (2 знака); None, когда делить не на что."""
+    whole = _to_float(whole)
+    if whole <= 0:
+        return None
+    return _round2(_to_float(part) / whole * 100.0)
 
 
 def _label_people(shop, summary_rows_map, summary_user_ids, mechanic_hours_rows):

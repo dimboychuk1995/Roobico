@@ -311,12 +311,40 @@ Widgets:
   accumulated difference. Points are daily; All Time shows the last
   12 months. Hover a day to see the totals so far and that day's hours
   (the "+x.xx" value).
-  The summary below gives totals, **Invoiced ÷ Actual** (billed hours per
-  hour of tracked work — above 100% you bill more than the time spent) and
-  **Actual ÷ uAttend** (share of the clocked shift spent on WO jobs), plus a
-  per-mechanic table: Actual / Invoiced / uAttend hours side by side ("—"
-  means no data of that kind). Hours with no assigned mechanic show as the
-  "Unassigned labor" row, so the table always adds up to the chart totals.
+  The summary below gives the totals for the period — Actual, Invoiced
+  and, with uAttend connected, uAttend hours — and two shares of the
+  clocked shift for the whole shop:
+  - **Actual ÷ uAttend** — how much of the time on the clock went into WO
+    jobs with a running timer (70% = out of every 10 clocked hours, 7 were
+    tracked on jobs);
+  - **Invoiced ÷ uAttend** — billed labor hours per clocked hour (above
+    100% you bill more hours than the shift lasted).
+  Under the totals is a per-mechanic table: Actual / Invoiced / uAttend
+  hours side by side and, with uAttend connected, the same two shares
+  **for every mechanic separately** — columns **Actual ÷ uAttend** and
+  **Invoiced ÷ uAttend**. Each share is that mechanic's own hours divided
+  by that mechanic's own uAttend hours for the period, so the table shows
+  who is above the shop's figure and who is below it. How to read a cell:
+  - a percentage — the share for that person (it can be above 100%: more
+    billed or tracked hours than hours on the clock);
+  - **0.0%** — the person was on the clock but tracked / was billed
+    nothing in the period;
+  - **"—"** — nothing to divide by: the row has no uAttend hours (the
+    mechanic did not punch in, is not matched to a uAttend employee, or it
+    is the "Unassigned labor" row). In the hours columns "—" means no
+    data of that kind.
+  The two share columns and the uAttend column are hidden when uAttend is
+  not connected. Click any column header to sort the table: the first
+  click on **Actual ÷ uAttend** puts the lowest share on top, the second
+  click puts the highest on top; rows with "—" stay at the bottom either
+  way. The sorting you chose is remembered for you — it stays when you
+  change the period and is applied again on your next visit (to return
+  to the default order: **Columns** above the table → **Reset table**).
+  The shop's totals above are not an average of the rows — they are
+  total hours divided by total uAttend hours, so a mechanic with a long
+  shift weighs more than one with a short shift.
+  Hours with no assigned mechanic show as the "Unassigned labor" row, so
+  the table always adds up to the chart totals.
   Each row is one person under their current name from Settings → Users —
   renaming a mechanic renames their row on the next load, hours on old
   work orders included. A deactivated mechanic's billed hours stay on a row

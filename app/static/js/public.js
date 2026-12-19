@@ -1327,6 +1327,11 @@
  *
  * Columns with class "no-sort" are excluded in both modes.
  * Override cell sort key with data-sort-value="..." on <td>.
+ *
+ * Number and date columns keep empty cells ("", "-", "—", "N/A") at the
+ * bottom in both directions. After re-rendering rows call
+ * TableSort.refresh(table): the column the table is sorted by is applied
+ * to the new rows.
  */
 (function () {
   "use strict";
@@ -1423,18 +1428,16 @@
       var va = cellValue(cellOf(a));
       var vb = cellValue(cellOf(b));
       var cmp = 0;
+      // Строка без значения («—») — внизу при любом направлении: «от
+      // большего» не должно начинаться с тех, у кого сравнивать нечего.
       if (type === "number") {
         var na = parseNum(va), nb = parseNum(vb);
-        if (na === null && nb === null) cmp = 0;
-        else if (na === null) cmp = 1;
-        else if (nb === null) cmp = -1;
-        else cmp = na - nb;
+        if (na === null || nb === null) return (na === null ? 1 : 0) - (nb === null ? 1 : 0);
+        cmp = na - nb;
       } else if (type === "date") {
         var da = parseDate(va), db = parseDate(vb);
-        if (da === null && db === null) cmp = 0;
-        else if (da === null) cmp = 1;
-        else if (db === null) cmp = -1;
-        else cmp = da - db;
+        if (da === null || db === null) return (da === null ? 1 : 0) - (db === null ? 1 : 0);
+        cmp = da - db;
       } else {
         va = va.toLowerCase();
         vb = vb.toLowerCase();
@@ -1463,6 +1466,7 @@
 
     var activeSortBy = serverMode ? getUrlParam("sort_by") : "";
     var activeSortDir = serverMode ? getUrlParam("sort_dir") : "";
+    var resort = null;   // refresh(): колонка, по которой таблица уже отсортирована
 
     for (var i = 0; i < ths.length; i++) {
       (function (th, idx) {
@@ -1471,6 +1475,18 @@
         var field = th.getAttribute("data-sort-field") || "";
 
         if (serverMode && !field) return;
+
+        // refresh() зовут после каждой перерисовки строк. Обработчик на
+        // заголовке уже стоит: второй в том же клике развернул бы
+        // сортировку обратно (asc и сразу desc). Строки пришли заново, в
+        // порядке сервера, а стрелка у заголовка осталась — применяем
+        // выбранную сортировку к новым строкам (ниже, после цикла).
+        if (th._tableSortBound) {
+          var boundDir = th.getAttribute("data-sort-dir");
+          if (!serverMode && boundDir) resort = { idx: idx, asc: boundDir === "asc" };
+          return;
+        }
+        th._tableSortBound = true;
 
         th.classList.add("sortable-th");
         th.style.cursor = "pointer";
@@ -1511,6 +1527,8 @@
         });
       })(ths[i], i);
     }
+
+    if (resort) sortTable(table, resort.idx, resort.asc);
   }
 
   window.TableSort = {

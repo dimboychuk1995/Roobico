@@ -763,6 +763,26 @@ enable, tick employees, set $/hr. Hours appear in Timecard / Salary, in
 General Revenue payroll, on the Dashboard hours chart and in the Mechanic
 Hours report (uAttend Hours column).
 
+**See how much of the shift each mechanic really works (and bills).**
+Dashboard → pick the period (e.g. Last Month) → scroll to **Labor Hours —
+Cumulative** → the table under the chart. Every mechanic has a row with
+Actual h (job timers), Invoiced h (billed on work orders), uAttend h (time
+clock) and two percentages: **Actual ÷ uAttend** — what part of the time
+on the clock went into jobs with a running timer, and **Invoiced ÷
+uAttend** — billed hours per clocked hour. The line above the table gives
+the same two figures for the whole shop, so you can compare each person
+with the shop. Click a column header to sort — one click on "Actual ÷
+uAttend" shows the lowest share first, a second click the highest; the
+sorting is remembered for your next visit. "—" in a percentage means the row
+has no uAttend hours to compare with: the mechanic did not punch in, or
+their uAttend employee is not matched to their Roobico user (give them
+the same name or email in both systems — the rows merge on the next
+load). 0.0% means they were on the clock but tracked or billed nothing.
+The percentages need the uAttend integration (Settings → Integrations);
+without it the table shows only Actual and Invoiced hours. A low Actual ÷
+uAttend with a normal Invoiced ÷ uAttend usually means the mechanic
+forgets to start job timers, not that they are idle.
+
 **Mechanic created a WO on the wrong customer (with a new unit).** Open the
 work order → **Transfer** (top-right) → pick the right customer → confirm.
 The unit follows automatically: if the right customer already has a unit
@@ -1103,6 +1123,10 @@ to another shop; only that file can be imported back.
   header.
 - **Sort** — click a column header (arrows show the direction). Paginated
   lists sort on the server across all pages; smaller tables sort in place.
+  In a table sorted in place, rows with no value in a number or date
+  column ("—") stay at the bottom in both directions, and the sorting
+  stays when the table reloads its rows (e.g. the Dashboard hours table
+  after you change the period).
 - Your layout (hidden columns, widths, sort) is saved automatically to your
   account and applies on any device you log in from. It never affects other
   users. To go back to defaults, open ⚙ → **Reset table**.

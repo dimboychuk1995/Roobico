@@ -27,13 +27,19 @@
     <tr><td><strong>Work Orders Paid vs Unpaid</strong></td><td>A donut with the paid percentage, the number of work orders and the Labor / Parts / Total / Unpaid totals for the period. Estimates are excluded.</td></tr>
     <tr><td><strong>Parts Orders: Received vs Ordered</strong></td><td>Received % (by count) and paid % (by amount), with Items, Non-inventory and Spend. Orders from email that are still <em>Not confirmed</em> do not count.</td></tr>
     <tr><td><strong>Goals Progress</strong></td><td>Three rings — Labor, Parts Sales, Total — against the monthly goals set with {{ ui("Edit Goals") }}. Other periods prorate the monthly target by days.</td></tr>
-    <tr><td><strong>Labor Hours — Cumulative</strong></td><td>A line chart with up to three running totals: <em>Actual</em> (mechanics' job timers), <em>Invoiced</em> (labor hours billed on work orders) and <em>uAttend</em> (time clock, only when the integration is connected). Below it: totals, Invoiced ÷ Actual, Actual ÷ uAttend and a per-mechanic table.</td></tr>
+    <tr><td><strong>Labor Hours — Cumulative</strong></td><td>A line chart with up to three running totals: <em>Actual</em> (mechanics' job timers), <em>Invoiced</em> (labor hours billed on work orders) and <em>uAttend</em> (time clock, only when the integration is connected). Below it: the totals, the shop's <em>Actual ÷ uAttend</em> (share of the clocked shift tracked on jobs) and <em>Invoiced ÷ uAttend</em> (billed hours per clocked hour), and a per-mechanic table with the same hours and the same two percentages for every mechanic separately. Click a column header to sort it.</td></tr>
     <tr><td><strong>Outstanding Balance (All Time)</strong></td><td>The total customers owe you. It ignores the date filter on purpose — a balance is always all-time.</td></tr>
   </tbody>
 </table>
 
 {% call note("Who counts as a mechanic") %}
 Only users with the Mechanic or Senior mechanic role feed the hours chart. A manager who starts a job timer is ignored; a uAttend employee matched to a manager is excluded too. Hours with no assigned mechanic show as the <em>Unassigned labor</em> row so the table always adds up.
+{% endcall %}
+
+{% call tip("Reading the percentages in a mechanic's row") %}
+Each percentage is that mechanic's own hours divided by their own uAttend hours for the period. A dash means the row has no
+uAttend hours to compare with — the mechanic did not punch in, or their uAttend employee is not matched to their Roobico user.
+0.0% means they were on the clock but tracked or billed nothing. The percentages appear only when uAttend is connected.
 {% endcall %}
 
 <h2>Who sees what</h2>
