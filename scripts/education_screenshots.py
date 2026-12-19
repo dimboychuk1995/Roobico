@@ -334,6 +334,42 @@ def count_some_lines(page: Page) -> None:
             pass
 
 
+def ensure_demo_inspection(page: Page) -> None:
+    """В реестре Perks должна быть хотя бы одна инспекция: если пусто —
+    создать быструю (юнита в системе нет) с пресетом трейлера и перечитать
+    страницу. Строка нужна и кадру реестра, и кадру диалога правки."""
+    if page.locator("[data-avi-edit]").count():
+        return
+    page.evaluate(
+        """async () => {
+          const preset = JSON.parse(document.getElementById('aviTypeDefaults').textContent).semi_trailer;
+          const components = {};
+          Object.keys(preset).forEach((key) => { components[key] = { status: preset[key] }; });
+          await fetch('/work_orders/api/annual_inspections/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              vin: '1JJV532D8NL304417', vehicle_type: 'semi_trailer', fleet_unit_number: 'T-204',
+              motor_carrier_operator: 'Prairie Freight LLC', address: '120 W Lake St',
+              city_state_zip: 'Chicago, IL 60601', inspector_name: 'Oliver Owner',
+              inspection_agency: 'Roobico Test Fleet Services', components: components,
+            }),
+          });
+        }"""
+    )
+    page.reload(wait_until="load")
+    page.wait_for_selector("[data-avi-edit]", state="attached", timeout=20000)
+
+
+def hover_row(sel: str) -> Prep:
+    """Навести мышь на строку таблицы с элементом sel: кнопки действий в
+    строках показываются только под курсором."""
+    def run(page: Page):
+        page.locator(sel).first.locator("xpath=ancestor::tr").hover()
+        page.wait_for_timeout(300)
+    return run
+
+
 def write_small_csv() -> str:
     tmp = Path(tempfile.gettempdir()) / "roobico_edu_customers.csv"
     tmp.write_text(
@@ -486,7 +522,7 @@ S("unit-page-details-tab", "Unit → Details tab: edit the unit, Deactivate / Ac
 S("unit-recalls-modal", "NHTSA Recalls for the unit: open safety recalls with a NEW badge for ones you have not seen; a nightly job emails customers automatically.",
   lambda: f"/customers/{state['customer']}/units/{state['unit']}", prep=seq(click(".js-open-recalls-modal"), wait_for("#unitRecallsModal.show"), wait(3000)),
   element="#unitRecallsModal .modal-dialog")
-S("unit-inspection-modal", "Annual Vehicle Inspection from the unit page: VIN and carrier prefilled, vehicle type presets, the component checklist and live PDF preview.",
+S("unit-inspection-modal", "Annual Vehicle Inspection from the unit page: VIN, unit number and carrier prefilled, vehicle type presets, the component checklist and live PDF preview.",
   lambda: f"/customers/{state['customer']}/units/{state['unit']}", prep=seq(click_text("Annual Inspection"), wait_for("#annualInspectionModal.show"), wait(1500)),
   element="#annualInspectionModal .modal-dialog")
 
@@ -562,7 +598,7 @@ S("wo-parts-orders-block", "Parts orders block under the unit row: linked vendor
   lambda: f"/work_orders/details?work_order_id={state['wo']}", prep=seq(wait(800), click("#woPartsOrdersToggle"), wait(900)), hl=["#woPartsOrdersBlock"])
 S("wo-attachments", "Work Order Attachments: upload photos and documents to the work order itself; each labor block and each payment has its own attachments too.",
   lambda: f"/work_orders/details?work_order_id={state['wo']}", prep=seq(wait(800), click("button[data-bs-target='#woAttCollapse']"), wait(700)), hl=["#woAttCollapse"])
-S("wo-annual-inspection-modal", "Annual Vehicle Inspection (49 CFR 396) from the work order: carrier and inspector fields, report number, vehicle type presets, the OK / NR / NA checklist and the live PDF preview.",
+S("wo-annual-inspection-modal", "Annual Vehicle Inspection (49 CFR 396) from the work order: carrier and inspector fields, report number, unit number, vehicle type presets, the OK / NR / NA checklist and the live PDF preview.",
   lambda: f"/work_orders/details?work_order_id={state['wo']}",
   prep=seq(wait(800), edit_mode, dropdown_item("#createWorkOrderDropdownToggle, #saveWorkOrderDropdownToggle, .dropdown-toggle-split", "#saveAnnualInspectionMenuBtn, #createAnnualInspectionBtn"), wait_for("#annualInspectionModal.show"), wait(1500)),
   element="#annualInspectionModal .modal-dialog", optional=True)
@@ -739,10 +775,12 @@ S("settings-email-orders-modal", "Parts orders from email: enable the location's
 
 # Perks / tools / AI
 S("perks-index", "Perks: quick tools outside the work order flow — currently Annual Inspection.", "/perks")
-S("perks-annual-inspection", "Perks → Annual Inspection: every saved inspection of the shop with Download PDF and Delete; New Inspection for any vehicle, even one not in the system.",
-  "/perks/annual-inspection")
-S("perks-inspection-modal", "New Inspection from Perks: type the VIN, pick the vehicle type, enter the customer name by hand — no unit or customer record needed.",
+S("perks-annual-inspection", "Perks → Annual Inspection: every saved inspection of the shop; point at a row for Download PDF, Edit and Delete. New Inspection works for any vehicle, even one not in the system.",
+  "/perks/annual-inspection", prep=seq(ensure_demo_inspection, hover_row("[data-avi-edit]")))
+S("perks-inspection-modal", "New Inspection from Perks: type the VIN, pick the vehicle type, enter the customer name and the unit number by hand — no unit or customer record needed.",
   "/perks/annual-inspection", prep=seq(click_text("New Inspection"), wait_for("#annualInspectionModal.show"), wait(1500)), element="#annualInspectionModal .modal-dialog")
+S("perks-inspection-edit", "Edit on a saved inspection opens the same dialog filled with the record: correct the unit number, date, carrier or a checklist mark and press Save Changes — the corrected PDF downloads.",
+  "/perks/annual-inspection", prep=seq(ensure_demo_inspection, jsclick("[data-avi-edit]"), wait_for("#annualInspectionModal.show"), wait(1500)), element="#annualInspectionModal .modal-dialog")
 S("import-export-page", "Import / Export: one tab per entity (Customers, Vendors, Parts, Units, Work Orders), Download CSV / Excel for exports, and the 3-step import (upload → map columns → import).",
   "/import-export/")
 S("import-export-units", "Units import is per customer: pick the customer in Import units for customer, then upload that customer's unit list.",

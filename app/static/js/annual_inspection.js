@@ -1,26 +1,70 @@
 // Annual Vehicle Inspection (AVIR) — общая логика модалки.
 // Разметка — components/annual_inspection.html (macro annual_inspection_modal).
-// Открытие: window.AnnualInspection.open({customer_id, unit_id, vin, ...})
-// или кнопкой с [data-avi-open] и data-avi-* атрибутами.
+// Новая инспекция: window.AnnualInspection.open({customer_id, unit_id, vin, ...})
+// или кнопка с [data-avi-open] и data-avi-* атрибутами.
+// Правка сохранённой: window.AnnualInspection.edit(id) или кнопка с
+// [data-avi-edit="<id>"] — тот же диалог, заполненный записью.
+//
+// Все обработчики висят на document и ищут модалку в момент события: живой
+// поиск на странице (public.js) подменяет .app-main-col вместе с модалкой, а
+// этот скрипт выполняется один раз — ссылка на элемент, взятая при загрузке,
+// после подмены указывала бы на модалку, которой в документе уже нет.
 (function () {
   "use strict";
 
-  const modalEl = document.getElementById("annualInspectionModal");
-  if (!modalEl || window.AnnualInspection) return;
+  if (window.AnnualInspection) return;
+
+  const MODAL_ID = "annualInspectionModal";
+  const API = "/work_orders/api/annual_inspections";
+
+  const TITLE_NEW = "Annual Vehicle Inspection";
+  const TITLE_EDIT = "Edit Annual Vehicle Inspection";
+  const SAVE_NEW = "Create Inspection";
+  const SAVE_EDIT = "Save Changes";
+
+  // Коды отказов сервера -> текст для человека.
+  const ERROR_TEXT = {
+    forbidden: "You don't have permission to do this.",
+    inspection_not_found: "This inspection no longer exists. Reload the page.",
+    invalid_inspection_id: "This inspection no longer exists. Reload the page.",
+    unit_not_found: "The unit was not found or is deactivated.",
+    vin_required: "VIN is required.",
+    shop_db_missing: "Shop database not configured.",
+  };
 
   // Контекст текущего открытия (не редактируется в форме).
-  // standalone — «быстрая» инспекция без юнита в системе (страница Perks).
-  let ctx = { customer_id: "", unit_id: "", work_order_id: "", reload_after: false, standalone: false };
+  // standalone — инспекция без юнита в системе (страница Perks);
+  // inspection_id — правка сохранённой записи, а не создание новой.
+  let ctx = { customer_id: "", unit_id: "", work_order_id: "", inspection_id: "", reload_after: false, standalone: false };
   let previewUrl = null;
+  let previewSeq = 0;
+  let filledFromRecord = false;
+
+  const byId = (id) => document.getElementById(id);
+  const modal = () => byId(MODAL_ID);
+  const val = (id) => String(byId(id)?.value || "").trim();
+
+  function setVal(id, value) {
+    const el = byId(id);
+    if (el) el.value = String(value == null ? "" : value).trim();
+  }
+
+  // Дата диалога — flatpickr с отдельным видимым полем (public.js): одного
+  // el.value мало, picker надо синхронизировать.
+  function setDate(id, ymd) {
+    const el = byId(id);
+    if (!el) return;
+    el.value = ymd || "";
+    if (el._flatpickr) el._flatpickr.setDate(ymd || null, false, "Y-m-d");
+  }
 
   function readJson(id, fallback) {
     try {
-      return JSON.parse(document.getElementById(id)?.textContent || "") ?? fallback;
+      return JSON.parse(byId(id)?.textContent || "") ?? fallback;
     } catch (err) {
       return fallback;
     }
   }
-  const typeDefaults = readJson("aviTypeDefaults", {});
 
   function debounce(fn, ms) {
     let t = null;
@@ -36,11 +80,67 @@
     }
   }
 
-  const val = (id) => String(document.getElementById(id)?.value || "").trim();
+  function errorText(data, fallback) {
+    const code = data && data.error;
+    return ERROR_TEXT[code] || code || fallback;
+  }
+
+  // С чем модалка пришла с сервера: сегодняшняя дата, текущий пользователь,
+  // магазин. После правки старой записи новая инспекция начинается с этих
+  // значений, а не с даты и инспектора той записи.
+  const serverDefaults = new WeakMap();
+
+  function rememberDefaults() {
+    const el = modal();
+    if (!el || serverDefaults.has(el)) return;
+    serverDefaults.set(el, {
+      date: val("aviDateInput"),
+      inspector: val("aviInspectorInput"),
+      agency: val("aviAgencyInput"),
+      vehicleType: val("aviVehicleTypeSelect"),
+      repairedDate: String(el.querySelector(".avi-rdate")?.value || ""),
+    });
+  }
+
+  function restoreDefaults() {
+    const el = modal();
+    const defaults = el && serverDefaults.get(el);
+    if (!defaults) return;
+    setDate("aviDateInput", defaults.date);
+    setVal("aviInspectorInput", defaults.inspector);
+    setVal("aviAgencyInput", defaults.agency);
+    setVal("aviVehicleTypeSelect", defaults.vehicleType);
+    const qualified = byId("aviQualifiedCheck");
+    if (qualified) qualified.checked = true;
+    el.querySelectorAll(".avi-rdate").forEach((rdate) => { rdate.value = defaults.repairedDate; });
+  }
+
+  function setMode(editing) {
+    const title = byId("aviModalTitle");
+    if (title) title.textContent = editing ? TITLE_EDIT : TITLE_NEW;
+    const saveBtn = byId("aviSaveBtn");
+    if (saveBtn) saveBtn.textContent = editing ? SAVE_EDIT : SAVE_NEW;
+  }
+
+  function showModal() {
+    const el = modal();
+    if (el && window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(el).show();
+    }
+  }
+
+  function hideModal() {
+    const el = modal();
+    if (el && window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getInstance(el)?.hide();
+    }
+  }
+
+  const checklistRows = () => document.querySelectorAll("#aviChecklist .avi-item");
 
   function collectComponents() {
     const out = {};
-    modalEl.querySelectorAll("#aviChecklist .avi-item").forEach((row) => {
+    checklistRows().forEach((row) => {
       const key = row.getAttribute("data-avi-key");
       if (!key) return;
       const checked = row.querySelector(".avi-status:checked");
@@ -61,12 +161,13 @@
       unit_id: ctx.unit_id,
       work_order_id: ctx.work_order_id || "",
       report_number: val("aviReportNumberInput"),
+      fleet_unit_number: val("aviUnitNumberInput"),
       date: val("aviDateInput"),
       motor_carrier_operator: val("aviCarrierInput"),
       address: val("aviAddressInput"),
       city_state_zip: val("aviCityStateZipInput"),
       inspector_name: val("aviInspectorInput"),
-      inspector_qualified: !!document.getElementById("aviQualifiedCheck")?.checked,
+      inspector_qualified: !!byId("aviQualifiedCheck")?.checked,
       vin: val("aviVinInput").toUpperCase(),
       inspection_agency: val("aviAgencyInput"),
       vehicle_type: val("aviVehicleTypeSelect"),
@@ -75,18 +176,22 @@
   }
 
   async function refreshPreview() {
-    const frame = document.getElementById("aviPreviewFrame");
-    if (!frame) return;
+    if (!byId("aviPreviewFrame")) return;
+    const seq = ++previewSeq;
     // Чеклист не помещается в query string — превью запрашивается POST'ом,
     // PDF отдаётся в iframe через blob URL.
     try {
-      const res = await fetch("/work_orders/api/annual_inspections/preview-pdf", {
+      const res = await fetch(`${API}/preview-pdf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(collectFields()),
       });
       if (!res.ok) return;
       const blob = await res.blob();
+      // Пока PDF собирался, поля поменяли ещё раз — этот лист уже устарел.
+      if (seq !== previewSeq) return;
+      const frame = byId("aviPreviewFrame");
+      if (!frame) return;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(blob);
       frame.src = `${previewUrl}#toolbar=0&navpanes=0`;
@@ -96,19 +201,9 @@
   }
   const debouncedPreview = debounce(refreshPreview, 600);
 
-  ["aviDateInput", "aviReportNumberInput", "aviCarrierInput", "aviAddressInput",
-   "aviCityStateZipInput", "aviInspectorInput", "aviQualifiedCheck", "aviVinInput",
-   "aviAgencyInput", "aviVehicleTypeSelect"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener("input", debouncedPreview);
-    el.addEventListener("change", debouncedPreview);
-  });
-
-  const checklistEl = document.getElementById("aviChecklist");
-
+  // Один статус на весь чеклист; null — пустая форма без отметок.
   function setChecklist(status) {
-    checklistEl?.querySelectorAll(".avi-item").forEach((row) => {
+    checklistRows().forEach((row) => {
       row.querySelectorAll(".avi-status").forEach((radio) => {
         radio.checked = status !== null && radio.value === status;
       });
@@ -118,12 +213,27 @@
     debouncedPreview();
   }
 
+  // Отметки сохранённой инспекции — ровно как записаны: пункт без отметки
+  // остаётся пустым, пресет типа техники поверх не накладывается.
+  function fillChecklist(components) {
+    components = components || {};
+    checklistRows().forEach((row) => {
+      const state = components[row.getAttribute("data-avi-key")] || {};
+      row.querySelectorAll(".avi-status").forEach((radio) => {
+        radio.checked = radio.value === state.status;
+      });
+      const rdate = row.querySelector(".avi-rdate");
+      if (!rdate) return;
+      if (state.status === "repair") rdate.value = state.repaired_date || "";
+      rdate.style.display = state.status === "repair" ? "" : "none";
+    });
+  }
+
   // Пресет OK/NA по типу техники (пункты вне пресета не трогаем)
   function applyTypeDefaults() {
-    const type = val("aviVehicleTypeSelect");
-    const defaults = typeDefaults[type];
+    const defaults = readJson("aviTypeDefaults", {})[val("aviVehicleTypeSelect")];
     if (!defaults) return;
-    checklistEl?.querySelectorAll(".avi-item").forEach((row) => {
+    checklistRows().forEach((row) => {
       const status = defaults[row.getAttribute("data-avi-key")];
       if (!status) return;
       row.querySelectorAll(".avi-status").forEach((radio) => {
@@ -135,21 +245,8 @@
     debouncedPreview();
   }
 
-  checklistEl?.addEventListener("change", (e) => {
-    const radio = e.target.closest(".avi-status");
-    if (radio) {
-      const rdate = radio.closest(".avi-item")?.querySelector(".avi-rdate");
-      if (rdate) rdate.style.display = radio.value === "repair" ? "" : "none";
-    }
-    debouncedPreview();
-  });
-  document.getElementById("aviAllOkBtn")?.addEventListener("click", () => setChecklist("ok"));
-  // Clear = пустая форма (никаких отметок) — для заполнения от руки.
-  document.getElementById("aviClearBtn")?.addEventListener("click", () => setChecklist(null));
-  document.getElementById("aviVehicleTypeSelect")?.addEventListener("change", applyTypeDefaults);
-
   function showError(msg) {
-    const errEl = document.getElementById("aviError");
+    const errEl = byId("aviError");
     if (errEl) {
       errEl.textContent = msg;
       errEl.style.display = msg ? "" : "none";
@@ -162,31 +259,31 @@
     }
   }
 
-  document.getElementById("aviSaveBtn")?.addEventListener("click", async function () {
-    const btn = this;
+  async function save(btn) {
+    const editing = !!ctx.inspection_id;
     const payload = collectFields();
 
     if (!payload.unit_id && !ctx.standalone) { showError("Select a unit first."); return; }
     if (!payload.vin) { showError("VIN is required."); return; }
     if (!payload.vehicle_type) { showError("Select a vehicle type."); return; }
 
+    const failText = editing ? "Could not save the inspection." : "Could not create the inspection.";
     btn.disabled = true;
     try {
-      const res = await fetch("/work_orders/api/annual_inspections/create", {
+      const url = editing ? `${API}/${encodeURIComponent(ctx.inspection_id)}/update` : `${API}/create`;
+      const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!data || !data.ok) {
-        throw new Error((data && data.error) || "Failed to create inspection");
-      }
-      if (window.bootstrap && window.bootstrap.Modal) {
-        window.bootstrap.Modal.getInstance(modalEl)?.hide();
-      }
-      toast("Annual inspection created", "success");
-      if (data.id) {
-        window.location.href = `/work_orders/api/annual_inspections/${encodeURIComponent(data.id)}/download-pdf`;
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) throw new Error(errorText(data, failText));
+
+      hideModal();
+      toast(editing ? "Annual inspection updated" : "Annual inspection created", "success");
+      const savedId = data.id || ctx.inspection_id;
+      if (savedId) {
+        window.location.href = `${API}/${encodeURIComponent(savedId)}/download-pdf`;
       }
       // Страницы с карточкой инспекции просят перезагрузку, чтобы показать
       // свежую запись; пауза — чтобы успел стартовать download PDF.
@@ -194,64 +291,107 @@
         setTimeout(() => window.location.reload(), 1500);
       }
     } catch (err) {
-      showError(err.message || "Failed to create inspection");
+      showError(err.message || failText);
     } finally {
       btn.disabled = false;
     }
-  });
+  }
 
   function open(options) {
     options = options || {};
+    rememberDefaults();
     ctx = {
       customer_id: String(options.customer_id || ""),
       unit_id: String(options.unit_id || ""),
       work_order_id: String(options.work_order_id || ""),
+      inspection_id: "",
       reload_after: !!options.reload_after,
       standalone: !!options.standalone,
     };
 
-    const setVal = (id, value) => {
-      const el = document.getElementById(id);
-      if (el) el.value = String(value || "").trim();
-    };
+    if (filledFromRecord) restoreDefaults();
+    filledFromRecord = false;
+
     setVal("aviReportNumberInput", "");
+    setVal("aviUnitNumberInput", options.unit_number || "");
     setVal("aviCarrierInput", options.carrier || "");
     setVal("aviAddressInput", options.address || "");
     setVal("aviCityStateZipInput", "");
     setVal("aviVinInput", String(options.vin || "").toUpperCase());
+    setMode(false);
     showError("");
 
-    if (window.bootstrap && window.bootstrap.Modal) {
-      window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
-    }
+    showModal();
     setChecklist("ok");     // каждая новая инспекция начинается со всех OK
     applyTypeDefaults();    // если тип уже выбран — сразу его пресет
     refreshPreview();
   }
 
-  // Кнопки с data-avi-open открывают модалку с контекстом из data-атрибутов
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-avi-open]");
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    open({
-      unit_id: btn.getAttribute("data-avi-unit-id"),
-      customer_id: btn.getAttribute("data-avi-customer-id"),
-      vin: btn.getAttribute("data-avi-vin"),
-      carrier: btn.getAttribute("data-avi-carrier"),
-      address: btn.getAttribute("data-avi-address"),
-      reload_after: btn.getAttribute("data-avi-reload") === "1",
-      standalone: btn.getAttribute("data-avi-standalone") === "1",
-    });
-  });
+  // Правка сохранённой инспекции: поля и чеклист — из записи.
+  async function edit(inspectionId) {
+    inspectionId = String(inspectionId || "");
+    if (!inspectionId || !modal()) return;
 
-  // Удаление инспекции из реестра (кнопки с data-avi-delete="<id>")
-  document.addEventListener("click", async (e) => {
-    const del = e.target.closest("[data-avi-delete]");
-    if (!del) return;
-    e.preventDefault();
-    const inspectionId = del.getAttribute("data-avi-delete");
+    let item = null;
+    try {
+      const res = await fetch(`${API}/${encodeURIComponent(inspectionId)}`, { headers: { "Accept": "application/json" } });
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok || !data.item) throw new Error(errorText(data, "Could not open the inspection."));
+      item = data.item;
+    } catch (err) {
+      toast(err.message || "Could not open the inspection.", "error");
+      return;
+    }
+
+    rememberDefaults();
+    filledFromRecord = true;
+    ctx = {
+      customer_id: String(item.customer_id || ""),
+      unit_id: String(item.unit_id || ""),
+      work_order_id: String(item.work_order_id || ""),
+      inspection_id: String(item.id || inspectionId),
+      reload_after: true,           // список на странице должен показать правку
+      standalone: !item.unit_id,
+    };
+
+    setDate("aviDateInput", item.date);
+    setVal("aviReportNumberInput", item.report_number);
+    setVal("aviUnitNumberInput", item.fleet_unit_number);
+    setVal("aviCarrierInput", item.motor_carrier_operator);
+    setVal("aviAddressInput", item.address);
+    setVal("aviCityStateZipInput", item.city_state_zip);
+    setVal("aviInspectorInput", item.inspector_name);
+    setVal("aviVinInput", String(item.vin || "").toUpperCase());
+    setVal("aviAgencyInput", item.inspection_agency);
+    setVal("aviVehicleTypeSelect", item.vehicle_type);
+    const qualified = byId("aviQualifiedCheck");
+    if (qualified) qualified.checked = item.inspector_qualified !== false;
+    fillChecklist(item.components);
+    setMode(true);
+    showError("");
+
+    showModal();
+    refreshPreview();
+  }
+
+  // Поля и чеклист: любое изменение внутри модалки обновляет превью.
+  function onFieldChange(e) {
+    const target = e.target;
+    if (!target || !target.closest || !target.closest(`#${MODAL_ID}`)) return;
+    if (e.type === "change") {
+      if (target.classList.contains("avi-status")) {
+        const rdate = target.closest(".avi-item")?.querySelector(".avi-rdate");
+        if (rdate) rdate.style.display = target.value === "repair" ? "" : "none";
+      }
+      if (target.id === "aviVehicleTypeSelect") applyTypeDefaults();
+    }
+    debouncedPreview();
+  }
+  document.addEventListener("input", onFieldChange);
+  document.addEventListener("change", onFieldChange);
+
+  async function deleteInspection(btn) {
+    const inspectionId = btn.getAttribute("data-avi-delete");
     if (!inspectionId) return;
 
     const confirmed = typeof Swal !== "undefined"
@@ -266,17 +406,63 @@
       : window.confirm("Delete this inspection?");
     if (!confirmed) return;
 
-    del.disabled = true;
+    btn.disabled = true;
     try {
-      const res = await fetch(`/work_orders/api/annual_inspections/${encodeURIComponent(inspectionId)}/delete`, { method: "POST" });
-      const data = await res.json();
-      if (!data || !data.ok) throw new Error((data && data.error) || "Failed to delete inspection");
+      const res = await fetch(`${API}/${encodeURIComponent(inspectionId)}/delete`, { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) throw new Error(errorText(data, "Could not delete the inspection."));
       window.location.reload();
     } catch (err) {
-      del.disabled = false;
-      toast(err.message || "Failed to delete inspection", "error");
+      btn.disabled = false;
+      toast(err.message || "Could not delete the inspection.", "error");
     }
+  }
+
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!target || !target.closest) return;
+
+    // Кнопки с data-avi-open открывают модалку с контекстом из data-атрибутов
+    const openBtn = target.closest("[data-avi-open]");
+    if (openBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      open({
+        unit_id: openBtn.getAttribute("data-avi-unit-id"),
+        customer_id: openBtn.getAttribute("data-avi-customer-id"),
+        vin: openBtn.getAttribute("data-avi-vin"),
+        unit_number: openBtn.getAttribute("data-avi-unit-number"),
+        carrier: openBtn.getAttribute("data-avi-carrier"),
+        address: openBtn.getAttribute("data-avi-address"),
+        reload_after: openBtn.getAttribute("data-avi-reload") === "1",
+        standalone: openBtn.getAttribute("data-avi-standalone") === "1",
+      });
+      return;
+    }
+
+    const editBtn = target.closest("[data-avi-edit]");
+    if (editBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      edit(editBtn.getAttribute("data-avi-edit"));
+      return;
+    }
+
+    // Удаление инспекции из реестра (кнопки с data-avi-delete="<id>")
+    const deleteBtn = target.closest("[data-avi-delete]");
+    if (deleteBtn) {
+      e.preventDefault();
+      deleteInspection(deleteBtn);
+      return;
+    }
+
+    if (!target.closest(`#${MODAL_ID}`)) return;
+    const saveBtn = target.closest("#aviSaveBtn");
+    if (saveBtn) { save(saveBtn); return; }
+    if (target.closest("#aviAllOkBtn")) { setChecklist("ok"); return; }
+    // Clear = пустая форма (никаких отметок) — для заполнения от руки.
+    if (target.closest("#aviClearBtn")) setChecklist(null);
   });
 
-  window.AnnualInspection = { open: open };
+  window.AnnualInspection = { open: open, edit: edit };
 })();

@@ -14,8 +14,9 @@ its bottom.
 **Perks** — quick tools outside the normal work order flow. Currently:
 **Annual Inspection** — create a DOT annual inspection for any vehicle
 without adding it to the system (type the VIN, pick the vehicle type,
-enter the customer name by hand); the page also lists every saved
-inspection of the shop with PDF download and delete.
+enter the customer name and the unit number by hand); the page also lists
+every saved inspection of the shop with PDF download, Edit and Delete
+(the buttons appear when you point at a row).
 
 - **Global search** — the "Search..." box at the top of the sidebar finds
   customers, units, parts and work orders from anywhere (2+ characters).

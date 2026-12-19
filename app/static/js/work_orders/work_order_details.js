@@ -3489,6 +3489,7 @@
         carrier: (customer && (customer.company_name || customer.label)) || "",
         address: (customer && customer.address) || "",
         vin: (unitDetails && unitDetails.vin) || "",
+        unit_number: (unitDetails && unitDetails.unit_number) || "",
       });
     }
 

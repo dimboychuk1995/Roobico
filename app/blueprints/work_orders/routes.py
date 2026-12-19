@@ -33,6 +33,7 @@ from app.blueprints.work_orders.services.inspections import (
     VEHICLE_TYPE_COMPONENT_DEFAULTS,
     annual_inspection_checklist,
 )
+from app.blueprints.work_orders.services import inspections
 from app.blueprints.customers.services import groups as customer_groups
 from app.blueprints.work_orders.services import list_export
 from app.blueprints.work_orders.services.listing import (
@@ -1559,12 +1560,10 @@ def api_create_annual_inspection():
         return jsonify({"ok": False, "error": "vin_required"}), 200
 
     customer_id = oid(data.get("customer_id")) or (unit.get("customer_id") if unit else None)
-    inspection_date = shop_local_date_to_utc(data.get("date"), default_today=True)
 
-    now = utcnow()
-    user_id = current_user_id()
-
-    from app.blueprints.work_orders.services.inspections import sanitize_components
+    fields = inspections.form_fields(data)
+    if not fields["vehicle_type"] and unit:
+        fields["vehicle_type"] = (unit.get("type") or "").strip().lower()
 
     doc = {
         "shop_id": shop["_id"],
@@ -1572,21 +1571,10 @@ def api_create_annual_inspection():
         "unit_id": unit_id,
         "customer_id": customer_id,
         "work_order_id": oid(data.get("work_order_id")),
-        "report_number": (data.get("report_number") or "").strip(),
-        "inspection_date": inspection_date,
-        "motor_carrier_operator": (data.get("motor_carrier_operator") or "").strip(),
-        "address": (data.get("address") or "").strip(),
-        "city_state_zip": (data.get("city_state_zip") or "").strip(),
-        "inspector_name": (data.get("inspector_name") or "").strip(),
-        "inspector_qualified": bool(data.get("inspector_qualified", True)),
         "vehicle_id_type": "vin",
-        "vin": (data.get("vin") or "").strip().upper(),
-        "inspection_agency": (data.get("inspection_agency") or "").strip(),
-        "vehicle_type": (data.get("vehicle_type") or "").strip().lower() or ((unit.get("type") or "").strip().lower() if unit else ""),
-        # Component checklist marks: {"1a": {"status": "ok"|"repair"|"na", ...}}
-        "components": sanitize_components(data.get("components")),
-        "created_at": now,
-        "created_by": user_id,
+        **fields,
+        "created_at": utcnow(),
+        "created_by": current_user_id(),
     }
 
     # История инспекций хранится целиком (DOT требует retention);
@@ -1597,6 +1585,76 @@ def api_create_annual_inspection():
                         label=f"Inspection - {audit_log.unit_label(unit) if unit else 'unit'}",
                         details={"unit_id": str(unit_id or ""), "customer_id": str(customer_id or "")})
     return jsonify({"ok": True, "id": str(res.inserted_id)}), 200
+
+
+def _find_annual_inspection(inspection_id):
+    """(shop_db, shop, inspection, error_response) для роутов одной записи."""
+    shop_db, shop = get_shop_db()
+    if shop_db is None:
+        return None, None, None, (jsonify({"ok": False, "error": "shop_db_missing"}), 404)
+
+    insp_id = oid(inspection_id)
+    if not insp_id:
+        return shop_db, shop, None, (jsonify({"ok": False, "error": "invalid_inspection_id"}), 400)
+
+    inspection = shop_db.annual_inspections.find_one({"_id": insp_id, "shop_id": shop["_id"]})
+    if not inspection:
+        return shop_db, shop, None, (jsonify({"ok": False, "error": "inspection_not_found"}), 404)
+    return shop_db, shop, inspection, None
+
+
+def _annual_inspection_unit(shop_db, shop, inspection):
+    if not inspection.get("unit_id"):
+        return None
+    return shop_db.units.find_one({"_id": inspection["unit_id"], "shop_id": shop["_id"]})
+
+
+@work_orders_bp.get("/work_orders/api/annual_inspections/<inspection_id>")
+@login_required
+@permission_required("work_orders.edit")
+def api_get_annual_inspection(inspection_id):
+    """Сохранённая инспекция для диалога правки."""
+    shop_db, shop, inspection, error = _find_annual_inspection(inspection_id)
+    if error:
+        return error
+    unit = _annual_inspection_unit(shop_db, shop, inspection)
+    return jsonify({"ok": True, "item": inspections.edit_payload(inspection, unit)}), 200
+
+
+@work_orders_bp.post("/work_orders/api/annual_inspections/<inspection_id>/update")
+@login_required
+@permission_required("work_orders.edit")
+def api_update_annual_inspection(inspection_id):
+    """Правка сохранённой инспекции: поля диалога и чеклист. Привязка к
+    юниту / клиенту / WO и дата записи (created_at) не меняются — по
+    created_at определяется действующая инспекция юнита."""
+    shop_db, shop, inspection, error = _find_annual_inspection(inspection_id)
+    if error:
+        return error
+
+    data = request.get_json(silent=True) or {}
+    fields = inspections.form_fields(data)
+    if not fields["vin"] and not inspection.get("unit_id"):
+        return jsonify({"ok": False, "error": "vin_required"}), 400
+    if not fields["vehicle_type"]:
+        fields["vehicle_type"] = str(inspection.get("vehicle_type") or "").strip().lower()
+
+    unit = _annual_inspection_unit(shop_db, shop, inspection)
+    changes = inspections.audit_changes(inspection, fields, unit)
+
+    shop_db.annual_inspections.update_one(
+        {"_id": inspection["_id"], "shop_id": shop["_id"]},
+        {"$set": {**fields, "updated_at": utcnow(), "updated_by": current_user_id()}},
+    )
+
+    number = inspections.fleet_unit_number({**inspection, **fields}, unit)
+    audit_log.log_event(
+        "update", "inspection", inspection["_id"],
+        label=f"Inspection - {audit_log.unit_label(unit) if unit else (number or fields['vin'] or 'unit')}",
+        changes=changes,
+        details={"unit_id": str(inspection.get("unit_id") or ""), "customer_id": str(inspection.get("customer_id") or "")},
+    )
+    return jsonify({"ok": True, "id": str(inspection["_id"])}), 200
 
 
 @work_orders_bp.post("/work_orders/api/annual_inspections/<inspection_id>/delete")
@@ -1618,19 +1676,14 @@ def api_delete_annual_inspection(inspection_id):
     return jsonify({"ok": True}), 200
 
 
-
-
-
-
+# Превью нужно и при создании, и при правке сохранённой инспекции.
 @work_orders_bp.route("/work_orders/api/annual_inspections/preview-pdf", methods=["GET", "POST"])
 @login_required
-@permission_required("work_orders.create")
+@permission_required_any("work_orders.create", "work_orders.edit")
 def api_preview_annual_inspection_pdf():
     shop_db, shop = get_shop_db()
     if shop_db is None:
         return jsonify({"ok": False, "error": "shop_db_missing"}), 404
-
-    from app.blueprints.work_orders.services.inspections import sanitize_components
 
     # POST с JSON — основной путь (чеклист не помещается в query string);
     # GET оставлен для обратной совместимости.
@@ -1638,23 +1691,9 @@ def api_preview_annual_inspection_pdf():
         args = request.get_json(silent=True) or {}
     else:
         args = request.args
-    draft = {
-        "_id": "",
-        "unit_id": oid(args.get("unit_id")),
-        "report_number": (args.get("report_number") or "").strip(),
-        "inspection_date": shop_local_date_to_utc(args.get("date"), default_today=True),
-        "motor_carrier_operator": (args.get("motor_carrier_operator") or "").strip(),
-        "address": (args.get("address") or "").strip(),
-        "city_state_zip": (args.get("city_state_zip") or "").strip(),
-        "inspector_name": (args.get("inspector_name") or "").strip(),
-        "inspector_qualified": str(args.get("inspector_qualified") if args.get("inspector_qualified") is not None else "1").lower() not in ("0", "false", ""),
-        "vin": (args.get("vin") or "").strip().upper(),
-        "inspection_agency": (args.get("inspection_agency") or "").strip(),
-        "vehicle_type": (args.get("vehicle_type") or "").strip().lower(),
-        "components": sanitize_components(args.get("components")),
-    }
-
     # report_number в контексте берётся из draft'а (пустой — пустая клетка).
+    draft = {"_id": "", "unit_id": oid(args.get("unit_id")), **inspections.form_fields(args)}
+
     ctx = _build_annual_inspection_pdf_context(shop_db, draft)
     pdf_html = render_template("emails/annual_inspection_pdf.html", **ctx)
 

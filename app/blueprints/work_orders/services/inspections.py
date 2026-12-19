@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.utils import audit_log
+from app.utils.display_datetime import shop_date_input_value, shop_local_date_to_utc
+
 
 # AVIR component checklist (49 CFR 396, Appendix G) grouped into 3 print columns.
 ANNUAL_INSPECTION_COMPONENT_COLUMNS = [
@@ -270,6 +273,135 @@ def sanitize_components(raw) -> dict:
                 entry["repaired_date"] = repaired
         out[key] = entry
     return out
+
+
+# Поля, которые человек заполняет в диалоге (подписи — для журнала изменений).
+# Чеклист в журнал идёт отдельной строкой — components_change.
+FORM_FIELD_LABELS = {
+    "report_number": "Report number",
+    "fleet_unit_number": "Unit number",
+    "inspection_date": "Inspection date",
+    "motor_carrier_operator": "Motor carrier operator",
+    "address": "Address",
+    "city_state_zip": "City, state, zip",
+    "inspector_name": "Inspector",
+    "inspector_qualified": "Inspector qualified",
+    "vin": "VIN",
+    "inspection_agency": "Inspection agency",
+    "vehicle_type": "Vehicle type",
+}
+
+
+def _flag(value, default: bool = True) -> bool:
+    """Галочка из JSON (true/false) или из query string ("0"/"false")."""
+    if value is None:
+        return default
+    return str(value).strip().lower() not in ("0", "false", "")
+
+
+def form_fields(data) -> dict:
+    """Поля диалога инспекции из запроса (JSON или query string) — одни и те
+    же для создания, правки и превью.
+
+    fleet_unit_number попадает в результат, только если клиент его прислал:
+    запись без этого поля печатается с номером из карточки юнита (так
+    печатались все инспекции до появления поля).
+    """
+    def text(key: str) -> str:
+        return str(data.get(key) or "").strip()
+
+    fields = {
+        "report_number": text("report_number"),
+        "inspection_date": shop_local_date_to_utc(data.get("date"), default_today=True),
+        "motor_carrier_operator": text("motor_carrier_operator"),
+        "address": text("address"),
+        "city_state_zip": text("city_state_zip"),
+        "inspector_name": text("inspector_name"),
+        "inspector_qualified": _flag(data.get("inspector_qualified")),
+        "vin": text("vin").upper(),
+        "inspection_agency": text("inspection_agency"),
+        "vehicle_type": text("vehicle_type").lower(),
+        # Отметки чеклиста: {"1a": {"status": "ok"|"repair"|"na", ...}}
+        "components": sanitize_components(data.get("components")),
+    }
+    if data.get("fleet_unit_number") is not None:
+        fields["fleet_unit_number"] = text("fleet_unit_number")
+    return fields
+
+
+def fleet_unit_number(inspection: dict, unit: dict | None = None) -> str:
+    """Номер юнита инспекции: вписанный в неё саму; у записи без этого поля —
+    номер из карточки юнита, если инспекция привязана к юниту."""
+    own = inspection.get("fleet_unit_number")
+    if own is not None:
+        return str(own).strip()
+    return str((unit or {}).get("unit_number") or "").strip()
+
+
+def edit_payload(inspection: dict, unit: dict | None = None) -> dict:
+    """Сохранённая инспекция для диалога правки — те же значения, что в PDF."""
+    return {
+        "id": str(inspection.get("_id") or ""),
+        "unit_id": str(inspection.get("unit_id") or ""),
+        "customer_id": str(inspection.get("customer_id") or ""),
+        "work_order_id": str(inspection.get("work_order_id") or ""),
+        "report_number": str(inspection.get("report_number") or "").strip(),
+        "fleet_unit_number": fleet_unit_number(inspection, unit),
+        "date": shop_date_input_value(inspection.get("inspection_date") or inspection.get("created_at")),
+        "motor_carrier_operator": inspection.get("motor_carrier_operator") or "",
+        "address": inspection.get("address") or "",
+        "city_state_zip": inspection.get("city_state_zip") or "",
+        "inspector_name": inspection.get("inspector_name") or "",
+        "inspector_qualified": bool(inspection.get("inspector_qualified", True)),
+        "vin": inspection.get("vin") or "",
+        "inspection_agency": inspection.get("inspection_agency") or "",
+        "vehicle_type": str(inspection.get("vehicle_type") or "").strip().lower(),
+        "components": sanitize_components(inspection.get("components")),
+    }
+
+
+_STATUS_MARKS = {"ok": "OK", "repair": "NR", "na": "NA"}
+
+
+def _component_mark(components: dict, key: str) -> str:
+    entry = components.get(key) or {}
+    mark = _STATUS_MARKS.get(str(entry.get("status") or ""), "blank")
+    if entry.get("repaired_date"):
+        mark += f" {entry['repaired_date']}"
+    return f"{key} {mark}"
+
+
+def components_change(before, after) -> dict | None:
+    """Строка журнала про чеклист: только пункты, отметка которых поменялась
+    ("7c OK" -> "7c NR 2026-03-02"). None — чеклист не менялся."""
+    before = before if isinstance(before, dict) else {}
+    after = after if isinstance(after, dict) else {}
+    changed = [
+        item["key"]
+        for column in annual_inspection_checklist()
+        for section in column
+        for item in section["items"]
+        if before.get(item["key"]) != after.get(item["key"])
+    ]
+    if not changed:
+        return None
+    return audit_log.change(
+        "components",
+        ", ".join(_component_mark(before, key) for key in changed),
+        ", ".join(_component_mark(after, key) for key in changed),
+        label="Checklist",
+    )
+
+
+def audit_changes(before: dict, fields: dict, unit: dict | None = None) -> list:
+    """Изменения для журнала при правке инспекции."""
+    # У записи без своего номера «было» — номер юнита, который печатался в PDF.
+    shown = {**before, "fleet_unit_number": fleet_unit_number(before, unit)}
+    changes = audit_log.diff_fields(shown, fields, FORM_FIELD_LABELS)
+    checklist = components_change(before.get("components"), fields.get("components"))
+    if checklist:
+        changes.append(checklist)
+    return changes
 
 
 def inspection_expiry(inspection: dict):

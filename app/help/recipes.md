@@ -876,13 +876,36 @@ the vehicle type (its OK/NA preset applies automatically), adjust the
 checklist (NR = needs repair with a date, NA = not applicable), save — the
 49 CFR 396 PDF downloads with the marks. The unit page keeps the full
 history and shows when the current inspection expires (12 months; yellow =
-within 30 days, red = expired).
+within 30 days, red = expired). A saved inspection can be corrected later
+with **Edit**.
 
 **Inspection for a vehicle that's not in the system.** Perks → Annual
 Inspection → "New Inspection": type the VIN, pick the type, enter the
-customer name by hand — no unit or customer record needed. All saved
-inspections (quick ones and those from work orders/units) are listed on
-that page with PDF download and delete.
+customer name and the **Unit Number** by hand — no unit or customer record
+needed. All saved inspections (quick ones and those from work orders/units)
+are listed on that page with PDF download, Edit and Delete (point at a row
+to see the buttons).
+
+**Put a unit number on the annual inspection.** The dialog has a **Unit
+Number** field — whatever is in it prints in the "Fleet Unit Number" box of
+the report. From a work order or a unit page it is already filled with the
+unit's number; change or clear it if this report needs something else (the
+unit card is not touched). From Perks, type it. The number is missing on a
+report that is already saved? Open it with **Edit**, type the number,
+**Save Changes** — the corrected PDF downloads.
+
+**Fix a mistake in a saved annual inspection (wrong date, unit number,
+carrier, a checklist mark).** Find the inspection: the unit page (the
+Annual Inspection card, or History for older ones) or Perks → Annual
+Inspection (point at the row). Press **Edit** (pencil), correct the fields,
+**Save Changes**. The same record is updated — no duplicate in the history
+— and the new PDF downloads; "Valid until" follows the corrected date.
+Needs the "Edit work orders" permission. An inspection made for the wrong
+unit cannot be moved: delete it and create it again from the right unit.
+
+**I don't see the Edit button on an inspection.** Your role lacks "Edit
+work orders" (Settings → Roles & Permissions). In the Perks list the
+buttons appear only while the mouse is over the row.
 
 ## Learning & support
 

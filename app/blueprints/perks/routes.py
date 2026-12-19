@@ -3,7 +3,7 @@ Perks — быстрые инструменты вне основного пот
 
 Пока один блок: Annual Inspection для юнитов, которых не хотим заводить
 в систему (VIN + тип + кастомер руками в общей модалке). Здесь же —
-реестр всех сохранённых инспекций магазина с PDF и удалением.
+реестр всех сохранённых инспекций магазина с PDF, правкой и удалением.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from app.blueprints.work_orders.services.inspections import (
     ANNUAL_INSPECTION_VEHICLE_TYPES,
     VEHICLE_TYPE_COMPONENT_DEFAULTS,
     annual_inspection_checklist,
+    fleet_unit_number,
     inspection_expiry,
     inspection_expiry_status,
 )
@@ -78,7 +79,8 @@ def perks_annual_inspection_page():
             "carrier": insp.get("motor_carrier_operator") or "-",
             "vehicle_type": type_label or (insp.get("vehicle_type") or "-"),
             "inspector_name": insp.get("inspector_name") or "-",
-            "unit_number": (unit or {}).get("unit_number") or "",
+            # Вписанный в инспекцию номер; у старых записей — из карточки юнита.
+            "unit_number": fleet_unit_number(insp, unit),
             "unit_id": str(insp.get("unit_id") or ""),
             "unit_customer_id": str((unit or {}).get("customer_id") or ""),
             "expires": format_date_mmddyyyy(expires_at) if expires_at else "-",
@@ -92,6 +94,7 @@ def perks_annual_inspection_page():
         rows=rows,
         error=None,
         can_create_inspection=has_permission("work_orders.create"),
+        can_edit_inspection=has_permission("work_orders.edit"),
         can_delete_inspection=has_permission("work_orders.delete"),
         avi_checklist=annual_inspection_checklist(),
         avi_type_defaults=VEHICLE_TYPE_COMPONENT_DEFAULTS,

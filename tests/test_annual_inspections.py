@@ -4,7 +4,11 @@
 - история юнита не затирается — вторая инспекция не удаляет первую;
 - PDF собирается с отметками (X / NA / дата ремонта);
 - delete-эндпоинт удаляет запись (нужен work_orders.delete);
-- срок действия: +12 месяцев, статусы valid / expiring / expired.
+- срок действия: +12 месяцев, статусы valid / expiring / expired;
+- номер юнита из диалога хранится в самой инспекции и печатается в PDF
+  вместо номера из карточки юнита (запись без поля — номер из карточки);
+- правка сохранённой инспекции (нужен work_orders.edit): меняются поля
+  диалога и чеклист, привязка к юниту и дата записи остаются.
 """
 from __future__ import annotations
 
@@ -14,7 +18,13 @@ import pytest
 from bson import ObjectId
 from pymongo import MongoClient
 
-from tests.conftest import SHOP_A_DB, TEST_MONGO_URI, get_csrf_token, login
+from werkzeug.security import generate_password_hash
+
+from tests.conftest import SHOP_A_DB, SHOP_B_DB, TENANT_A_DB, TEST_MASTER, TEST_MONGO_URI, get_csrf_token, login
+
+CREATOR = "avi.creator@test.local"
+CREATOR_ROLE = "avi_creator"
+PASSWORD = "password123"
 
 
 @pytest.fixture(scope="module")
@@ -354,3 +364,355 @@ def test_component_keys_are_unique_and_stable():
     known = annual_inspection_component_keys()
     for expected in ("1a", "1k", "2f", "5", "7j", "12", "13"):
         assert expected in known
+
+
+# ── номер юнита в инспекции ─────────────────────────────────────────────
+
+def _post(client, path, payload):
+    return client.post(path, json=payload, headers={"X-CSRFToken": get_csrf_token(client)})
+
+
+def _pdf_context(shop_db, inspection_id):
+    from app.blueprints.work_orders.services.pdf_contexts import _build_annual_inspection_pdf_context
+
+    doc = shop_db.annual_inspections.find_one({"_id": ObjectId(inspection_id)})
+    return doc, _build_annual_inspection_pdf_context(shop_db, doc)
+
+
+def _pdf_text(pdf_bytes) -> str:
+    fitz = pytest.importorskip("fitz")
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        return "\n".join(page.get_text() for page in pdf)
+
+
+def test_unit_number_from_the_dialog_is_stored_and_printed(client, avi_unit):
+    login(client)
+    shop_db = avi_unit["shop_db"]
+    unit = avi_unit["unit"]
+    base = {
+        "unit_id": str(unit["_id"]),
+        "customer_id": str(unit["customer_id"]),
+        "date": "2026-03-01",
+        "vin": unit["vin"],
+        "vehicle_type": "semi_truck",
+    }
+
+    # Вписанный номер печатается вместо номера из карточки юнита (AVIR-1)
+    data = _post(client, "/work_orders/api/annual_inspections/create",
+                 {**base, "fleet_unit_number": "  FLEET-77 "}).get_json()
+    assert data["ok"] is True, data
+    doc, ctx = _pdf_context(shop_db, data["id"])
+    assert doc["fleet_unit_number"] == "FLEET-77"
+    assert ctx["fleet_unit_number"] == "FLEET-77"
+
+    resp = client.get(f"/work_orders/api/annual_inspections/{data['id']}/download-pdf")
+    assert resp.status_code == 200
+    assert "AnnualInspection-FLEET-77-" in resp.headers["Content-Disposition"]
+    text = _pdf_text(resp.data)
+    assert "FLEET-77" in text and "AVIR-1" not in text
+
+    # Поле очистили в диалоге — клетка пустая, номер юнита сам не подставляется
+    data = _post(client, "/work_orders/api/annual_inspections/create",
+                 {**base, "fleet_unit_number": ""}).get_json()
+    doc, ctx = _pdf_context(shop_db, data["id"])
+    assert doc["fleet_unit_number"] == ""
+    assert ctx["fleet_unit_number"] == ""
+
+    # Запрос без поля (запись «как раньше») — печатается номер из карточки
+    data = _post(client, "/work_orders/api/annual_inspections/create", base).get_json()
+    doc, ctx = _pdf_context(shop_db, data["id"])
+    assert "fleet_unit_number" not in doc
+    assert ctx["fleet_unit_number"] == "AVIR-1"
+
+    # Карточку юнита инспекция не меняет
+    assert shop_db.units.find_one({"_id": unit["_id"]})["unit_number"] == "AVIR-1"
+
+
+def test_preview_prints_the_typed_unit_number(client, avi_unit):
+    login(client)
+    resp = _post(client, "/work_orders/api/annual_inspections/preview-pdf", {
+        "unit_id": str(avi_unit["unit"]["_id"]),
+        "date": "2026-03-01",
+        "vin": avi_unit["unit"]["vin"],
+        "vehicle_type": "semi_truck",
+        "fleet_unit_number": "PREVIEW-5",
+    })
+    assert resp.status_code == 200
+    text = _pdf_text(resp.data)
+    assert "PREVIEW-5" in text and "AVIR-1" not in text
+
+
+def test_quick_inspection_has_its_own_unit_number(client, avi_unit):
+    """Perks: юнита в системе нет — номер берётся только из диалога."""
+    login(client)
+    shop_db = avi_unit["shop_db"]
+    data = _post(client, "/work_orders/api/annual_inspections/create", {
+        "vin": "QUICKVIN000000077",
+        "vehicle_type": "semi_trailer",
+        "motor_carrier_operator": "Walk-in Fleet LLC",
+        "date": "2026-06-01",
+        "fleet_unit_number": "TRL-9",
+    }).get_json()
+    assert data["ok"] is True, data
+    try:
+        doc, ctx = _pdf_context(shop_db, data["id"])
+        assert doc["unit_id"] is None
+        assert ctx["fleet_unit_number"] == "TRL-9"
+
+        html = client.get("/perks/annual-inspection").get_data(as_text=True)
+        assert "TRL-9" in html
+        assert f'data-avi-edit="{data["id"]}"' in html
+    finally:
+        shop_db.annual_inspections.delete_one({"_id": ObjectId(data["id"])})
+
+
+# ── правка сохранённой инспекции ────────────────────────────────────────
+
+@pytest.fixture(scope="module")
+def creator(seed, mongo):
+    """Создаёт инспекции, но не правит: work_orders.create без work_orders.edit."""
+    mongo[TENANT_A_DB].roles.update_one(
+        {"key": CREATOR_ROLE},
+        {"$set": {"key": CREATOR_ROLE, "name": "Inspection creator", "is_system": False,
+                  "permissions": ["customers.view", "work_orders.view", "work_orders.view_costs",
+                                  "work_orders.create"]}},
+        upsert=True,
+    )
+    user = {
+        "_id": ObjectId(), "email": CREATOR, "password_hash": generate_password_hash(PASSWORD),
+        "first_name": "Cora", "last_name": "Creator", "is_active": True,
+        "tenant_id": seed["tenant_a"]["_id"], "shop_ids": [str(seed["shop_a"]["_id"])],
+        "role": CREATOR_ROLE, "created_at": datetime.utcnow(),
+    }
+    mongo[TEST_MASTER].users.insert_one(user)
+    yield user
+    mongo[TEST_MASTER].users.delete_one({"_id": user["_id"]})
+    mongo[TENANT_A_DB].roles.delete_one({"key": CREATOR_ROLE})
+
+
+def test_edit_endpoint_returns_what_the_pdf_shows(client, avi_unit):
+    login(client)
+    unit = avi_unit["unit"]
+    inspection_id = _create_inspection(client, unit, components={
+        "1a": {"status": "ok"},
+        "7c": {"status": "repair", "repaired_date": "2026-03-02"},
+    })
+
+    resp = client.get(f"/work_orders/api/annual_inspections/{inspection_id}")
+    assert resp.status_code == 200
+    item = resp.get_json()["item"]
+    assert item["id"] == inspection_id
+    assert item["unit_id"] == str(unit["_id"])
+    assert item["date"] == "2026-03-01"
+    assert item["vin"] == unit["vin"]
+    assert item["vehicle_type"] == "semi_truck"
+    assert item["inspector_name"] == "Test Inspector"
+    assert item["motor_carrier_operator"] == "AVIR Fleet LLC"
+    assert item["report_number"] == ""          # авто-номер в поле не подставляется
+    assert item["inspector_qualified"] is True
+    # Своего номера у записи нет — отдаём номер юнита, который печатается в PDF
+    assert item["fleet_unit_number"] == "AVIR-1"
+    assert item["components"] == {
+        "1a": {"status": "ok"},
+        "7c": {"status": "repair", "repaired_date": "2026-03-02"},
+    }
+
+    assert client.get("/work_orders/api/annual_inspections/not-an-id").status_code == 400
+    assert client.get(f"/work_orders/api/annual_inspections/{ObjectId()}").status_code == 404
+
+
+def test_update_changes_the_form_fields_and_keeps_the_record(client, avi_unit):
+    login(client)
+    shop_db = avi_unit["shop_db"]
+    unit = avi_unit["unit"]
+    inspection_id = _create_inspection(client, unit, components={"1a": {"status": "ok"}})
+    before = shop_db.annual_inspections.find_one({"_id": ObjectId(inspection_id)})
+
+    resp = _post(client, f"/work_orders/api/annual_inspections/{inspection_id}/update", {
+        # привязку правка не меняет, даже если клиент прислал другую
+        "unit_id": str(ObjectId()),
+        "customer_id": str(ObjectId()),
+        "work_order_id": str(ObjectId()),
+        "date": "2026-04-15",
+        "report_number": "LTS-000777",
+        "fleet_unit_number": "T-204",
+        "motor_carrier_operator": "Renamed Fleet Inc",
+        "address": "1 Main St",
+        "city_state_zip": "Joliet, IL 60431",
+        "inspector_name": "Second Inspector",
+        "inspector_qualified": False,
+        "vin": "1fuja6ck14lm00001",
+        "inspection_agency": "Shop A",
+        "vehicle_type": "semi_trailer",
+        "components": {
+            "1a": {"status": "repair", "repaired_date": "2026-04-16"},
+            "12": {"status": "na"},
+            "zzz": {"status": "ok"},          # неизвестный ключ — отброшен
+        },
+    })
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ok": True, "id": inspection_id}
+
+    doc = shop_db.annual_inspections.find_one({"_id": ObjectId(inspection_id)})
+    assert doc["report_number"] == "LTS-000777"
+    assert doc["fleet_unit_number"] == "T-204"
+    assert doc["motor_carrier_operator"] == "Renamed Fleet Inc"
+    assert doc["address"] == "1 Main St"
+    assert doc["city_state_zip"] == "Joliet, IL 60431"
+    assert doc["inspector_name"] == "Second Inspector"
+    assert doc["inspector_qualified"] is False
+    assert doc["vin"] == "1FUJA6CK14LM00001"
+    assert doc["inspection_agency"] == "Shop A"
+    assert doc["vehicle_type"] == "semi_trailer"
+    assert doc["components"] == {
+        "1a": {"status": "repair", "repaired_date": "2026-04-16"},
+        "12": {"status": "na"},
+    }
+    assert doc["inspection_date"] != before["inspection_date"]
+    assert doc["updated_at"] is not None
+
+    # Запись та же: привязка, автор и дата записи не тронуты, новых записей нет
+    for key in ("unit_id", "customer_id", "work_order_id", "created_at", "created_by", "shop_id"):
+        assert doc[key] == before[key], key
+    assert shop_db.annual_inspections.count_documents({"unit_id": unit["_id"]}) == 1
+
+    # PDF и диалог правки показывают новые значения
+    _doc, ctx = _pdf_context(shop_db, inspection_id)
+    assert ctx["fleet_unit_number"] == "T-204"
+    assert ctx["report_number"] == "LTS-000777"
+    assert ctx["inspection_date_label"] == "04/15/2026"
+    item = client.get(f"/work_orders/api/annual_inspections/{inspection_id}").get_json()["item"]
+    assert item["date"] == "2026-04-15"
+    assert item["fleet_unit_number"] == "T-204"
+
+    # Срок действия считается от новой даты инспекции
+    html = client.get(f"/customers/{unit['customer_id']}/units/{unit['_id']}").get_data(as_text=True)
+    assert "04/15/2027" in html
+
+
+def test_update_writes_what_changed_to_the_audit_journal(client, avi_unit, mongo):
+    login(client)
+    unit = avi_unit["unit"]
+    inspection_id = _create_inspection(client, unit, components={"1a": {"status": "ok"}})
+    journal = mongo[TEST_MASTER].audit_journal
+
+    resp = _post(client, f"/work_orders/api/annual_inspections/{inspection_id}/update", {
+        "date": "2026-03-01",
+        "motor_carrier_operator": "AVIR Fleet LLC",
+        "inspector_name": "Test Inspector",
+        "vin": unit["vin"],
+        "vehicle_type": "semi_truck",
+        "fleet_unit_number": "T-204",
+        "components": {"1a": {"status": "repair", "repaired_date": "2026-03-02"}},
+    })
+    assert resp.get_json()["ok"] is True
+
+    event = journal.find_one({"entity_id": inspection_id, "action": "update"})
+    if event is None:
+        event = journal.find_one({"entity_id": ObjectId(inspection_id), "action": "update"})
+    assert event is not None
+    changes = {c["label"]: (c["old"], c["new"]) for c in event["changes"]}
+    # Только то, что реально поменялось; «было» у номера — номер из карточки юнита
+    assert changes == {
+        "Unit number": ("AVIR-1", "T-204"),
+        "Checklist": ("1a OK", "1a NR 2026-03-02"),
+    }
+
+
+def test_update_refusals(client, avi_unit, seed, mongo):
+    login(client)
+    shop_db = avi_unit["shop_db"]
+
+    assert _post(client, "/work_orders/api/annual_inspections/not-an-id/update", {}).status_code == 400
+    resp = _post(client, f"/work_orders/api/annual_inspections/{ObjectId()}/update", {"vin": "X"})
+    assert resp.status_code == 404
+    assert resp.get_json()["error"] == "inspection_not_found"
+
+    # Быстрая инспекция (без юнита) не может остаться без VIN
+    data = _post(client, "/work_orders/api/annual_inspections/create",
+                 {"vin": "QUICKVIN000000088", "vehicle_type": "semi_trailer"}).get_json()
+    quick_id = data["id"]
+    try:
+        resp = _post(client, f"/work_orders/api/annual_inspections/{quick_id}/update",
+                     {"vin": "  ", "vehicle_type": "semi_trailer"})
+        assert resp.status_code == 400
+        assert resp.get_json()["error"] == "vin_required"
+        assert shop_db.annual_inspections.find_one({"_id": ObjectId(quick_id)})["vin"] == "QUICKVIN000000088"
+    finally:
+        shop_db.annual_inspections.delete_one({"_id": ObjectId(quick_id)})
+
+    # Инспекция чужого магазина не читается и не правится
+    foreign = {
+        "_id": ObjectId(), "shop_id": seed["shop_b"]["_id"], "unit_id": None,
+        "vin": "FOREIGNVIN0000001", "vehicle_type": "semi_trailer",
+        "inspector_name": "Shop B Inspector", "created_at": datetime.utcnow(),
+    }
+    mongo[SHOP_B_DB].annual_inspections.insert_one(foreign)
+    try:
+        assert client.get(f"/work_orders/api/annual_inspections/{foreign['_id']}").status_code == 404
+        resp = _post(client, f"/work_orders/api/annual_inspections/{foreign['_id']}/update",
+                     {"vin": "HIJACKED", "vehicle_type": "semi_trailer"})
+        assert resp.status_code == 404
+        assert mongo[SHOP_B_DB].annual_inspections.find_one({"_id": foreign["_id"]})["vin"] == "FOREIGNVIN0000001"
+    finally:
+        mongo[SHOP_B_DB].annual_inspections.delete_one({"_id": foreign["_id"]})
+
+
+def test_edit_needs_the_edit_permission(client, avi_unit, creator):
+    """Создавать инспекции можно и без права правки WO — править нельзя."""
+    login(client)
+    unit = avi_unit["unit"]
+    shop_db = avi_unit["shop_db"]
+    inspection_id = _create_inspection(client, unit)
+    cid, uid = str(unit["customer_id"]), str(unit["_id"])
+
+    # Владелец видит кнопки правки
+    assert f'data-avi-edit="{inspection_id}"' in client.get(f"/customers/{cid}/units/{uid}").get_data(as_text=True)
+    assert f'data-avi-edit="{inspection_id}"' in client.get("/perks/annual-inspection").get_data(as_text=True)
+
+    client.get("/logout")
+    login(client, email=CREATOR, password=PASSWORD)
+
+    html = client.get(f"/customers/{cid}/units/{uid}").get_data(as_text=True)
+    assert "data-avi-open" in html                      # создавать по-прежнему можно
+    assert "data-avi-edit" not in html
+    assert "data-avi-edit" not in client.get("/perks/annual-inspection").get_data(as_text=True)
+
+    resp = client.get(f"/work_orders/api/annual_inspections/{inspection_id}")
+    assert resp.status_code == 403
+    resp = _post(client, f"/work_orders/api/annual_inspections/{inspection_id}/update",
+                 {"vin": unit["vin"], "vehicle_type": "semi_truck", "inspector_name": "Changed"})
+    assert resp.status_code == 403
+    assert resp.get_json()["required"] == "work_orders.edit"
+    assert shop_db.annual_inspections.find_one({"_id": ObjectId(inspection_id)})["inspector_name"] == "Test Inspector"
+
+    # Превью при создании ему по-прежнему доступно
+    resp = _post(client, "/work_orders/api/annual_inspections/preview-pdf",
+                 {"vin": unit["vin"], "vehicle_type": "semi_truck"})
+    assert resp.status_code == 200
+
+
+def test_dialog_has_the_unit_number_field_prefilled_from_the_unit(client, avi_unit):
+    login(client)
+    unit = avi_unit["unit"]
+    cid, uid = str(unit["customer_id"]), str(unit["_id"])
+
+    html = client.get(f"/customers/{cid}/units/{uid}").get_data(as_text=True)
+    assert 'id="aviUnitNumberInput"' in html
+    assert 'data-avi-unit-number="AVIR-1"' in html
+
+    html = client.get(f"/customers/{cid}?tab=units").get_data(as_text=True)
+    assert 'data-avi-unit-number="AVIR-1"' in html
+    assert f'data-avi-vin="{unit["vin"]}"' in html
+
+    # Юнит без номера и без VIN: в диалог уходят пустые поля, а не прочерки
+    bare = {"_id": ObjectId(), "shop_id": unit["shop_id"], "customer_id": unit["customer_id"],
+            "make": "Bare", "is_active": True, "created_at": datetime.utcnow()}
+    avi_unit["shop_db"].units.insert_one(bare)
+    try:
+        html = client.get(f"/customers/{cid}?tab=units").get_data(as_text=True)
+        button = html.split(f'data-avi-unit-id="{bare["_id"]}"', 1)[1].split("</button>", 1)[0]
+        assert 'data-avi-vin=""' in button
+        assert 'data-avi-unit-number=""' in button
+    finally:
+        avi_unit["shop_db"].units.delete_one({"_id": bare["_id"]})

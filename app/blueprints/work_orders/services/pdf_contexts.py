@@ -75,6 +75,7 @@ from app.blueprints.work_orders.services.totals import (
 from app.blueprints.work_orders.services.inspections import (
     ANNUAL_INSPECTION_VEHICLE_TYPES,
     annual_inspection_checklist,
+    fleet_unit_number,
 )
 
 
@@ -129,7 +130,7 @@ def _build_annual_inspection_pdf_context(shop_db, inspection):
     return {
         # Вписанный вручную номер приоритетнее; без него — хвост _id (как раньше).
         "report_number": str(inspection.get("report_number") or "").strip() or str(inspection.get("_id") or "")[-6:].upper(),
-        "fleet_unit_number": str(unit.get("unit_number") or inspection.get("fleet_unit_number") or "").strip(),
+        "fleet_unit_number": fleet_unit_number(inspection, unit),
         "inspection_date_label": format_date_mmddyyyy(inspection.get("inspection_date") or inspection.get("created_at")),
         "motor_carrier_operator": inspection.get("motor_carrier_operator") or "",
         "address": inspection.get("address") or "",

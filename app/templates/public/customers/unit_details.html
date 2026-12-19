@@ -2,7 +2,7 @@
 {% from "components/attachments.html" import attachments_block, attachments_btn, attachments_modal with context %}
 {% from "components/unit_recalls.html" import unit_recalls_btn, unit_recalls_modal %}
 {% from "components/ui.html" import empty_state, wo_status_badge, export_menu %}
-{% from "components/annual_inspection.html" import annual_inspection_btn, annual_inspection_modal with context %}
+{% from "components/annual_inspection.html" import annual_inspection_btn, annual_inspection_edit_btn, annual_inspection_modal with context %}
 {% block page_title %}Unit Details{% endblock %}
 
 {% block app_content %}
@@ -27,7 +27,7 @@
     {{ attachments_btn(entity_type="unit", entity_id=unit.id, label="Files") }}
     {{ unit_recalls_btn(unit_id=unit.id, css_class="btn btn-outline-secondary btn-sm") }}
     {% if can_create_inspection %}
-      {{ annual_inspection_btn(unit_id=unit.id, customer_id=customer_id, vin=unit.raw_vin, carrier=customer_company, address=customer_address, css_class="btn btn-outline-secondary btn-sm") }}
+      {{ annual_inspection_btn(unit_id=unit.id, customer_id=customer_id, vin=unit.raw_vin, unit_number=unit.raw_unit_number, carrier=customer_company, address=customer_address, css_class="btn btn-outline-secondary btn-sm") }}
     {% endif %}
     {% if "work_orders.create" in user_permissions %}
     <a class="btn btn-primary btn-sm" href="{{ url_for('work_orders.work_order_details_page', customer_id=customer_id, unit_id=unit.id) }}">Create Work Order</a>
@@ -56,6 +56,9 @@
       </button>
       {% endif %}
       <a class="btn btn-sm btn-outline-secondary" href="/work_orders/api/annual_inspections/{{ annual_inspection.id }}/download-pdf"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF</a>
+      {% if can_edit_inspection %}
+        {{ annual_inspection_edit_btn(annual_inspection.id, label="Edit") }}
+      {% endif %}
       {% if can_delete_inspection %}
       <button class="btn btn-sm btn-outline-danger inspection-delete-btn" type="button" data-inspection-id="{{ annual_inspection.id }}" title="Delete inspection"><i class="bi bi-trash"></i></button>
       {% endif %}
@@ -85,6 +88,9 @@
                 <td class="text-muted small">{{ row.created_at }}</td>
                 <td class="text-end">
                   <a class="btn btn-sm btn-outline-secondary" href="/work_orders/api/annual_inspections/{{ row.id }}/download-pdf"><i class="bi bi-file-earmark-pdf"></i></a>
+                  {% if can_edit_inspection %}
+                    {{ annual_inspection_edit_btn(row.id) }}
+                  {% endif %}
                   {% if can_delete_inspection %}
                   <button class="btn btn-sm btn-outline-danger inspection-delete-btn" type="button" data-inspection-id="{{ row.id }}" title="Delete inspection"><i class="bi bi-trash"></i></button>
                   {% endif %}
@@ -421,7 +427,7 @@
 })();
 </script>
 
-{% if can_create_inspection %}
+{% if can_create_inspection or (can_edit_inspection and annual_inspection) %}
   {{ annual_inspection_modal() }}
 {% endif %}
 

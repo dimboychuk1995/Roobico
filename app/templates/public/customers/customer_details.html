@@ -299,7 +299,7 @@
                       <div class="d-flex gap-1 justify-content-end flex-nowrap">
                         {{ attachments_btn(entity_type="unit", entity_id=item.id) }}
                         {% if can_create_inspection %}
-                          {{ annual_inspection_btn(unit_id=item.id, customer_id=customer_id, vin=item.vin, carrier=customer.company_name or customer.label, address=customer.address, label="Inspection") }}
+                          {{ annual_inspection_btn(unit_id=item.id, customer_id=customer_id, vin=item.raw_vin, unit_number=item.raw_unit_number, carrier=customer.company_name or customer.label, address=customer.address, label="Inspection") }}
                         {% endif %}
                         <a class="btn btn-sm btn-outline-primary" href="{{ url_for('customers.customer_unit_details_page', customer_id=customer_id, unit_id=item.id) }}">Open</a>
                       </div>

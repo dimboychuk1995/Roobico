@@ -1,6 +1,6 @@
 {% extends "layouts/app_base.html" %}
 {% from "components/ui.html" import empty_state %}
-{% from "components/annual_inspection.html" import annual_inspection_modal with context %}
+{% from "components/annual_inspection.html" import annual_inspection_edit_btn, annual_inspection_modal with context %}
 {% block page_title %}Annual Inspection{% endblock %}
 
 {% block app_content %}
@@ -24,9 +24,10 @@
     <div class="card-body">
       <p class="text-muted small mb-3">
         Quick DOT Annual Vehicle Inspection for units you don't want to add to the
-        system: enter the VIN, pick the vehicle type (its OK/NA preset applies) and
-        type the customer name — the saved report and its PDF stay in this list.
-        Inspections created from work orders and unit pages appear here too.
+        system: enter the VIN, pick the vehicle type (its OK/NA preset applies),
+        type the customer name and, if the vehicle has one, its unit number — the
+        saved report and its PDF stay in this list. Inspections created from work
+        orders and unit pages appear here too.
       </p>
 
       {% if rows %}
@@ -56,7 +57,8 @@
                 {% if row.unit_id and row.unit_customer_id %}
                   <a href="{{ url_for('customers.customer_unit_details_page', customer_id=row.unit_customer_id, unit_id=row.unit_id) }}">{{ row.unit_number or 'Unit' }}</a>
                 {% else %}
-                  <span class="text-muted">quick</span>
+                  {% if row.unit_number %}{{ row.unit_number }}{% endif %}
+                  <span class="text-muted{% if row.unit_number %} small ms-1{% endif %}">quick</span>
                 {% endif %}
               </td>
               <td>
@@ -69,6 +71,9 @@
               </td>
               <td class="text-end">
                 <a class="btn btn-sm btn-outline-secondary" href="/work_orders/api/annual_inspections/{{ row.id }}/download-pdf" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                {% if can_edit_inspection %}
+                  {{ annual_inspection_edit_btn(row.id) }}
+                {% endif %}
                 {% if can_delete_inspection %}
                 <button class="btn btn-sm btn-outline-danger" type="button" data-avi-delete="{{ row.id }}" title="Delete inspection"><i class="bi bi-trash"></i></button>
                 {% endif %}
@@ -87,7 +92,7 @@
 {% endif %}
 
 {# Модалка нужна и ради общего JS (обработчик удаления data-avi-delete) #}
-{% if can_create_inspection or can_delete_inspection %}
+{% if can_create_inspection or can_edit_inspection or can_delete_inspection %}
   {{ annual_inspection_modal() }}
 {% endif %}
 {% endblock %}

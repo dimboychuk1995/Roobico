@@ -3,7 +3,8 @@
 {% call summary_box() %}
 <ul>
   <li>Three entry points: work order, unit page, Perks.</li>
-  <li>The dialog: carrier / inspector fields, vehicle type presets, the OK / NR / NA checklist, live preview.</li>
+  <li>The dialog: carrier / inspector fields, unit number, vehicle type presets, the OK / NR / NA checklist, live preview.</li>
+  <li>Fixing a saved inspection with Edit.</li>
   <li>History, validity and deletion.</li>
 </ul>
 {% endcall %}
@@ -13,15 +14,16 @@
 
 <h2>Where to start one</h2>
 <ul>
-  <li><strong>Work order</strong> → Create / Save dropdown → {{ ui("Create Annual Inspection") }} — prefilled with the unit's VIN and the customer as carrier.</li>
+  <li><strong>Work order</strong> → Create / Save dropdown → {{ ui("Create Annual Inspection") }} — prefilled with the unit's VIN, its unit number and the customer as carrier.</li>
   <li><strong>Unit page</strong> → {{ ui("Annual Inspection") }} in the header (or {{ ui("Inspection") }} next to a unit on the customer's Units tab).</li>
-  <li><strong>Perks → Annual Inspection</strong> → {{ ui("New Inspection") }} — for any vehicle, even one not in the system: type the VIN, pick the type, enter the customer name by hand.</li>
+  <li><strong>Perks → Annual Inspection</strong> → {{ ui("New Inspection") }} — for any vehicle, even one not in the system: type the VIN, pick the type, enter the customer name and the unit number by hand.</li>
 </ul>
-{{ shot("perks-annual-inspection", "Perks → Annual Inspection: every saved inspection with PDF and delete.") }}
+{{ shot("perks-annual-inspection", "Perks → Annual Inspection: every saved inspection; point at a row for Download PDF, Edit and Delete.") }}
 
 <h2>The dialog</h2>
 {% call step(1, "Header fields") %}
 <p>Carrier, address, inspector, agency, date, the <em>qualified inspector</em> check and an optional <strong>Report Number</strong> (your own numbering; auto-generated when left empty).</p>
+<p><strong>Unit Number</strong> is what the report prints in its <em>Fleet Unit Number</em> box. From a work order or a unit page it is already filled with the unit's number; type another one or clear it if this report needs it — the unit card itself is not changed. From Perks, type it by hand.</p>
 {{ shot("wo-annual-inspection-modal", "The Annual Vehicle Inspection dialog with the checklist and live preview.") }}
 {% endcall %}
 {% call step(2, "Vehicle type") %}
@@ -33,6 +35,22 @@
 {% endcall %}
 {% call step(4, "Save") %}
 <p>The PDF downloads with the marks: OK items get a check in the OK column, needs-repair items an X plus the repaired date, N/A items a mark in the third column.</p>
+{% endcall %}
+
+<h2>Fixing a saved inspection</h2>
+<p>
+  A saved report is not final. {{ ui("Edit") }} (the pencil) — on the unit page's Annual Inspection card, on every History row and in
+  Perks → Annual Inspection (point at the row) — opens the same dialog filled with the saved values.
+</p>
+{{ shot("perks-inspection-edit", "Edit opens the saved inspection: correct the unit number, date, carrier or a checklist mark and Save Changes.") }}
+<ul>
+  <li>Change anything: unit number, date, report number, carrier, inspector, VIN, vehicle type, any checklist mark or repaired date.</li>
+  <li>{{ ui("Save Changes") }} updates the <strong>same record</strong> — no duplicate appears in the history — and downloads the corrected PDF.</li>
+  <li><strong>Valid until</strong> follows the corrected inspection date.</li>
+  <li>The checklist opens exactly as it was saved; picking another vehicle type applies that type's preset again.</li>
+</ul>
+{% call note() %}
+Editing needs {{ perm("work_orders.edit", "Edit work orders") }}. An inspection cannot be moved to another unit — delete it and create it again from the right unit.
 {% endcall %}
 
 <h2>History and validity</h2>

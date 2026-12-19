@@ -816,7 +816,8 @@ invoices; adjust per-WO amounts if needed and record all at once.
 - **Create Annual Inspection** — fills out a DOT Annual Vehicle Inspection
   report (49 CFR 396) for the unit. The dialog has the carrier/inspector
   fields, an optional **Report Number** (your own numbering; auto-generated
-  when left empty), a live PDF preview and the full **component checklist**
+  when left empty), the **Unit Number** (printed in the "Fleet Unit Number"
+  box of the report), a live PDF preview and the full **component checklist**
   (Brake System, Coupling Devices, … Windshield Wipers): every item starts
   as **OK**; switch an item to **NR** (needs repair — a repaired-date field
   appears) or **NA** (does not apply). Picking a **vehicle type** applies
@@ -826,11 +827,39 @@ invoices; adjust per-WO amounts if needed and record all at once.
   filled by hand. On the printed form OK items get a check mark in the OK
   column, needs-repair items get an X plus the repaired date, and N/A items
   are marked in the third column.
+- **Unit Number on the inspection.** The field is prefilled with the unit's
+  number from its card. You can type another number or clear the field —
+  the report prints exactly what is in the field, and the unit card itself
+  is **not** changed (the inspection keeps its own copy, the same way it
+  keeps its own VIN). A unit without a number: type the fleet number right
+  in the dialog. For a quick inspection from Perks (vehicle not in the
+  system) this field is the only place the unit number comes from. The PDF
+  file is named after it: `AnnualInspection-<unit number>-<date>.pdf`.
+  Inspections saved before this field existed keep printing the number
+  from the unit card.
 - Inspections are **kept as history** per unit (a new one does not erase the
   previous). Each inspection is valid for 12 months — the unit page shows
   the latest one with its "Valid until" date (yellow when it expires within
-  30 days, red when expired), the full history with PDFs, and Delete
-  buttons (requires the "Delete work orders" permission).
+  30 days, red when expired), the full history with PDFs, and Edit / Delete
+  buttons.
+- **Editing a saved inspection.** A saved report is not final. The **Edit**
+  button (pencil) — on the unit page (the Annual Inspection card and every
+  History row) and in Perks → Annual Inspection (point at the row) — opens
+  the same dialog filled with the saved values; its title reads "Edit
+  Annual Vehicle Inspection". Change anything: unit number, date, report
+  number, carrier, address, inspector, VIN, agency, vehicle type, any
+  checklist mark or repaired date — then **Save Changes**. The **same
+  record** is updated (no second inspection appears in the history), the
+  corrected PDF downloads, and "Valid until" is recalculated from the new
+  inspection date. The checklist opens exactly as it was saved; picking
+  another vehicle type applies that type's OK/NA preset again. What cannot
+  be changed by editing: which unit / customer / work order the inspection
+  belongs to — delete it and create a new one from the right unit instead.
+  Each edit is written to the Activity Journal with the fields that changed.
+- **Permissions for inspections:** creating — "Create work orders";
+  editing — "Edit work orders"; deleting — "Delete work orders";
+  downloading the PDF — "View work orders & estimates". A user without the
+  edit permission does not see the Edit buttons.
 
 ## Attachments
 

@@ -954,6 +954,9 @@ def customer_details_page(customer_id):
                     "make": u.get("make") or "",
                     "model": u.get("model") or "",
                     "vin": u.get("vin") or "-",
+                    # Без прочерков — для префилла диалога инспекции.
+                    "raw_unit_number": u.get("unit_number") or "",
+                    "raw_vin": u.get("vin") or "",
                     "mileage": u.get("mileage") if u.get("mileage") is not None else "-",
                     "created_at": _fmt_dt_label(u.get("created_at")),
                     "is_active": u.get("is_active") is not False,
@@ -1353,6 +1356,7 @@ def customer_unit_details_page(customer_id, unit_id):
         annual_inspection=annual_inspection,
         annual_inspection_history=annual_inspection_history,
         can_delete_inspection=has_permission("work_orders.delete"),
+        can_edit_inspection=has_permission("work_orders.edit"),
         can_create_inspection=has_permission("work_orders.create"),
         can_view_costs=can_view_costs,
         avi_checklist=annual_inspection_checklist(),

@@ -3,15 +3,23 @@
    avi_checklist, avi_type_defaults, today_date_input_value,
    app_user_display, app_shop_display. Логика — static/js/annual_inspection.js. #}
 
-{% macro annual_inspection_btn(unit_id, customer_id, vin="", carrier="", address="", label="Annual Inspection", css_class="btn btn-sm btn-outline-secondary", reload_after=True) %}
+{% macro annual_inspection_btn(unit_id, customer_id, vin="", carrier="", address="", label="Annual Inspection", css_class="btn btn-sm btn-outline-secondary", reload_after=True, unit_number="") %}
 <button type="button" class="{{ css_class }}" data-avi-open
         data-avi-unit-id="{{ unit_id }}"
         data-avi-customer-id="{{ customer_id }}"
         data-avi-vin="{{ vin }}"
+        data-avi-unit-number="{{ unit_number }}"
         data-avi-carrier="{{ carrier }}"
         data-avi-address="{{ address }}"
         {% if reload_after %}data-avi-reload="1"{% endif %}>
   <i class="bi bi-clipboard-check me-1"></i>{{ label }}
+</button>
+{% endmacro %}
+
+{# Правка сохранённой инспекции: тот же диалог, заполненный записью. #}
+{% macro annual_inspection_edit_btn(inspection_id, label="") %}
+<button type="button" class="btn btn-sm btn-outline-secondary" data-avi-edit="{{ inspection_id }}" title="Edit inspection" aria-label="Edit inspection">
+  <i class="bi bi-pencil{% if label %} me-1{% endif %}"></i>{{ label }}
 </button>
 {% endmacro %}
 
@@ -20,7 +28,7 @@
   <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title">Annual Vehicle Inspection</h5>
+        <h5 class="modal-title" id="aviModalTitle">Annual Vehicle Inspection</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
@@ -68,6 +76,10 @@
                   </div>
                   <input type="text" id="aviVinInput" class="form-control" maxlength="32" placeholder="VIN"/>
                 </div>
+              </div>
+              <div class="col-12">
+                <label class="form-label small text-muted mb-1" for="aviUnitNumberInput">Unit Number</label>
+                <input type="text" id="aviUnitNumberInput" class="form-control" maxlength="32" placeholder="Fleet unit number"/>
               </div>
               <div class="col-12">
                 <label class="form-label small text-muted mb-1" for="aviAgencyInput">Inspection Agency/Location (optional)</label>

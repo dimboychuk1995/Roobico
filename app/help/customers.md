@@ -202,12 +202,19 @@ Header buttons: **"Back"**, **"Portal Link"**, **"Create Work Order"**.
   with its **Valid until** date — an
   inspection lasts 12 months, the card turns yellow within 30 days of
   expiry and red once expired. **History** expands all previous inspections
-  of the unit; each row has its own Download PDF, and users with the
-  "Delete work orders" permission can delete records. A new inspection can
+  of the unit; each row has its own Download PDF. **Edit** (pencil) on the
+  card and on every History row opens the saved inspection in the same
+  dialog to fix it — unit number, date, carrier, inspector, VIN, checklist
+  — and **Save Changes** updates that record and downloads the corrected
+  PDF (needs the "Edit work orders" permission). Users with the "Delete
+  work orders" permission can delete records. A new inspection can
   be created right here — the **Annual Inspection** button in the unit
   header (and the **Inspection** button on each row of the customer's
   Units tab) opens the same dialog as the work order editor, prefilled
-  with the unit's VIN and the customer as the carrier.
+  with the unit's VIN, its unit number and the customer as the carrier.
+  The **Unit Number** in the dialog is what the report prints as "Fleet
+  Unit Number"; changing it there affects only this inspection, not the
+  unit card (to rename the unit itself use the Details tab).
 
 ## Customer portal
 
