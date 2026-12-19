@@ -110,6 +110,22 @@
 		}
 	}
 
+	// Версия статики (?v=<sha> у public.js), с которой загружена вкладка.
+	// После деплоя сервер отдаёт разметку под новые скрипты, а во вкладке,
+	// открытой раньше, работают старые: мягкий переход положил бы новую
+	// страницу под старый JS (так на дашборде появились заголовки новых
+	// колонок при пустых ячейках — строки рисовал прежний dashboard.js).
+	// Версия в ответе другая — страницу открываем обычной загрузкой: она
+	// подтянет свежие скрипты и стили. Живой поиск так не делает: он не
+	// меняет страницу, а перезагрузка посреди набора съела бы буквы.
+	function assetVersionOf(root) {
+		var script = root.querySelector('script[src*="/js/public.js"]');
+		var match = script ? /[?&]v=([^&#]+)/.exec(script.getAttribute("src") || "") : null;
+		return match ? match[1] : "";
+	}
+
+	var loadedAssetVersion = assetVersionOf(document);
+
 	// Скрипты из этого списка выполняются один раз за сессию страницы.
 	// При подмене контента (.app-main-col) они НЕ перевыполняются — иначе
 	// их document-level обработчики дублировались бы с каждым поиском.
@@ -209,8 +225,12 @@
 	// Подменяет .app-main-col контентом из html. Возвращает Promise с исходом:
 	//   "applied"   — контент заменён;
 	//   "stale"     — пока ждали стили, запрос перестал быть последним;
-	//   "full-load" — мягко открыть нельзя, вызывающий делает обычный переход.
+	//   "full-load" — мягко открыть нельзя, вызывающий делает обычный переход;
+	//   "new-version" — сервер обновился после загрузки вкладки (только при
+	//                   fullLoadOnNewVersion), вызывающий грузит страницу целиком.
 	// options:
+	//   fullLoadOnNewVersion — сверять версию статики в ответе с версией
+	//                     вкладки (см. assetVersionOf);
 	//   searchInput     — поле, из которого шёл поиск: его живой узел
 	//                     пересаживается в новый контент (фокус, каретка и
 	//                     допечатанный текст остаются). Остальные поля и все
@@ -233,6 +253,12 @@
 		// так «молчал» поиск уроков в Education после перехода по сайдбару.
 		if (doc.body && doc.body.getAttribute("data-page-scripts") === "1") {
 			return Promise.resolve("full-load");
+		}
+		if (options.fullLoadOnNewVersion) {
+			var servedVersion = assetVersionOf(doc);
+			if (loadedAssetVersion && servedVersion && servedVersion !== loadedAssetVersion) {
+				return Promise.resolve("new-version");
+			}
 		}
 
 		// Inject any new <link rel="stylesheet"> from the fetched page's <head>
@@ -552,6 +578,7 @@
 			}
 
 			var outcome = await replaceMainContent(html, {
+				fullLoadOnNewVersion: true,
 				isCurrent: function () {
 					return contentRequest === request;
 				},
@@ -566,6 +593,16 @@
 				},
 			});
 
+			if (outcome === "new-version") {
+				// Путь не запоминаем: после загрузки версии совпадут, и страница
+				// снова будет открываться мягко. При «Назад» адрес уже нужный.
+				if (shouldPushHistory) {
+					window.location.assign(url.toString());
+				} else {
+					window.location.reload();
+				}
+				return;
+			}
 			if (outcome === "full-load") {
 				rememberFullLoadPath(url.pathname);
 				window.location.assign(url.toString());

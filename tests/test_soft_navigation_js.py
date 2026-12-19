@@ -16,6 +16,10 @@
 - привязка форм поиска после перехода читала адрес ПРЕДЫДУЩЕЙ страницы: её
   фильтр дат считался выбранным вручную, и поиск искал только в этом периоде.
 
+И отказ «после деплоя на странице новые колонки, а ячейки пустые»: вкладка,
+открытая до обновления, при переходе по сайдбару получала новую разметку под
+старые скрипты. Версия статики в ответе другая — переход идёт полной загрузкой.
+
 Ответы сервера придерживаются внутри страницы (обёртка над window.fetch) и
 отпускаются тестом в нужный момент, поэтому сценарии не зависят от скорости
 машины. Внешние адреса (CDN) блокируются — тест не ходит в интернет. Тесты
@@ -314,6 +318,104 @@ def test_back_to_a_page_outside_the_sidebar_is_a_full_load(page):
     page.wait_for_function("window.location.pathname === '/settings/users'", timeout=5000)
     page.wait_for_function("document.readyState === 'complete'")
     assert requests and requests[0][0] == "document", requests
+
+
+_ASSET_VERSION_JS = """
+(function () {
+  var script = document.querySelector('script[src*="/js/public.js"]');
+  var match = /[?&]v=([^&#]+)/.exec(script.getAttribute('src'));
+  return match ? match[1] : '';
+})()
+"""
+
+
+def _deploy_new_version(pg):
+    """С этого момента сервер «обновлён»: все страницы приходят с другой
+    версией статики (?v=...), как после деплоя. Вкладка остаётся прежней."""
+    version = pg.evaluate(_ASSET_VERSION_JS)
+    assert version
+
+    def handle(route):
+        request = route.request
+        if not request.url.startswith(pg.base):
+            return route.abort()
+        path = request.url[len(pg.base):]
+        if request.resource_type not in ("document", "fetch", "xhr") or "/static/" in path or "/api/" in path:
+            return route.continue_()
+        response = route.fetch()
+        if "text/html" not in response.headers.get("content-type", ""):
+            return route.fulfill(response=response)
+        return route.fulfill(response=response, body=response.text().replace("?v=" + version, "?v=newsha1"))
+
+    pg.context.route("**/*", handle)
+
+
+def _kinds(requests, path):
+    return [kind for kind, seen in requests if seen.split("?")[0].rstrip("/") == path]
+
+
+def test_tab_opened_before_an_update_opens_the_next_page_by_a_full_load(page):
+    """Сервер обновили, пока вкладка была открыта: его страницы рассчитаны на
+    новые скрипты, а во вкладке работают старые. Клик в сайдбаре обязан
+    загрузить страницу целиком — мягкая подмена оставила бы новую разметку
+    на старом JS (на дашборде так появились пустые новые колонки)."""
+    _open(page, "/customers")
+    _deploy_new_version(page)
+    page.evaluate("window.__sameTab = 1")
+    requests = _page_requests(page, "/vendors")
+
+    _sidebar(page, "/vendors").click()
+    page.wait_for_function(
+        "window.location.pathname.indexOf('/vendors') === 0 && !window.__sameTab", timeout=8000
+    )
+    page.wait_for_function("document.readyState === 'complete'")
+    assert _kinds(requests, "/vendors") == ["fetch", "document"], requests
+    assert page.evaluate(_ASSET_VERSION_JS) == "newsha1"
+
+    # Версии снова совпадают: переходы опять мягкие, и /vendors не «запомнен»
+    # как страница, которую можно открыть только целиком.
+    page.evaluate("window.__sameTab = 1")
+    _sidebar(page, "/customers").click()
+    page.wait_for_function("window.location.pathname === '/customers'", timeout=5000)
+    del requests[:]
+    _sidebar(page, "/vendors").click()
+    page.wait_for_function("window.location.pathname.indexOf('/vendors') === 0", timeout=5000)
+    page.wait_for_function("!document.body.classList.contains('is-search-loading')")
+    assert page.evaluate("window.__sameTab") == 1
+    assert _kinds(requests, "/vendors") == ["fetch"], requests
+    assert page.js_errors == []
+
+
+def test_back_in_a_tab_opened_before_an_update_is_a_full_load_too(page):
+    _open(page, "/customers")
+    _sidebar(page, "/vendors").click()
+    page.wait_for_function("window.location.pathname.indexOf('/vendors') === 0", timeout=5000)
+    page.wait_for_function("!document.body.classList.contains('is-search-loading')")
+    _deploy_new_version(page)
+    page.evaluate("window.__sameTab = 1")
+
+    page.go_back()
+    page.wait_for_function("window.location.pathname === '/customers' && !window.__sameTab", timeout=8000)
+    page.wait_for_function("document.readyState === 'complete'")
+    assert page.evaluate(_ASSET_VERSION_JS) == "newsha1"
+    assert page.js_errors == []
+
+
+def test_search_in_a_tab_opened_before_an_update_is_not_interrupted(page):
+    """Живой поиск страницу не меняет: перезагрузка посреди набора съела бы
+    буквы и фокус. Свежие скрипты придут со следующим переходом."""
+    _open(page, "/customers")
+    _deploy_new_version(page)
+    page.evaluate("window.__sameTab = 1")
+
+    page.click(_Q_INPUT)
+    page.keyboard.type("SOFTNAV")
+    page.wait_for_function(_URL_Q + " === 'SOFTNAV'", timeout=8000)
+    page.wait_for_function("!document.body.classList.contains('is-search-loading')")
+    assert page.evaluate("window.__sameTab") == 1
+    assert page.evaluate("document.activeElement && document.activeElement.name") == "q"
+    assert "SOFTNAV Alpha Freight" in page.inner_text(".app-main-col")
+    assert page.js_errors == []
 
 
 def test_body_flag_marks_pages_with_extra_scripts(client):

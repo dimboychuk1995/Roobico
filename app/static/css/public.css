@@ -1841,6 +1841,9 @@ body.ft-resizing .ft-resize-handle::after {
 th:last-child > .ft-resize-handle::after { background: transparent; }
 th:last-child > .ft-resize-handle:hover::after,
 body.ft-resizing th:last-child > .ft-resize-handle::after { background: rgba(13, 110, 253, 0.65); }
+/* ...а саму ручку держим внутри таблицы: торчащие за край 4px давали каждой
+   таблице в .table-responsive лишнюю горизонтальную прокрутку */
+th:last-child > .ft-resize-handle { right: 0; }
 
 body.ft-resizing { cursor: col-resize; user-select: none; }
 
