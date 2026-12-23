@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roobico app preview</title>
+<style>
+  :root { color-scheme: light dark; --bg: #e9eeea; --panel: #fff; --text: #1a2e22; --muted: #5a7262; --border: #cbd6ce; --accent: #15803d; --on-accent: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161816; --panel: #212421; --text: #ececec; --muted: #9ba69e; --border: #3a403c; --accent: #22c55e; --on-accent: #06210f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  select, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; }
+  button { cursor: pointer; }
+  button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:hover, select:hover { border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .windows { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  .windows [role=group] { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+  .windows [role=group] span { margin-right: 2px; }
+  .windows button { padding: 2px 9px; font-size: 13px; }
+  .empty { align-self: center; padding: 60px 16px; color: var(--muted); font-size: 16px; }
+  .empty[hidden] { display: none; }
+  .note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
+  main { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; padding: 20px 16px 32px; }
+  figure { margin: 0; }
+  figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-height: 28px; }
+  figcaption b { white-space: nowrap; }
+  figcaption code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  figcaption button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+  .device { position: relative; transform-origin: 0 0; display: flex; flex-direction: column; overflow: hidden; border: 10px solid #0c0d0c; background: #fff; box-shadow: 0 10px 30px rgb(0 0 0 / .25); }
+  .device.ios { border-radius: 56px; }
+  .device.android { border-radius: 36px; }
+  .device.ipad { border-radius: 34px; }
+  .device.tablet { border-radius: 26px; }
+  .device.dark { background: #212121; }
+  .bar { flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; font-weight: 600; font-size: 15px; color: #111; }
+  .dark .bar { color: #f2f2f2; }
+  .android .bar, .ipad .bar, .tablet .bar { font-size: 13px; padding: 0 20px; }
+  .bar .cutout { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #000; border-radius: 99px; }
+  .ios .cutout { width: 120px; height: 34px; }
+  .android .cutout { width: 20px; height: 20px; }
+  .ipad .cutout, .tablet .cutout { display: none; }
+  .bar.bottom::after { content: ""; position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 9px; background: currentColor; }
+  iframe { flex: 1; width: 100%; border: 0; display: block; }
+  .loading { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; text-align: center; padding: 24px; background: inherit; color: #5a7262; font-size: 15px; }
+  .dark .loading { color: #9b9b9b; }
+  .loading[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <label>Screen
+    <select id="screen">
+      <option value="/">Dashboard</option>
+      <option value="/work-orders">Work Orders</option>
+      <option value="/calendar">Calendar</option>
+      <option value="/parts">Parts</option>
+      <option value="/customers">Customers</option>
+      <option value="/more">More</option>
+      <option value="/vendors">Vendors</option>
+      <option value="/reports">Reports</option>
+      <option value="/settings">Settings</option>
+      <option value="/search">Search</option>
+      <option value="/work-order-form">New work order</option>
+      <option value="/customer-form">New customer</option>
+      <option value="/vendor-form">New vendor</option>
+      <option value="/parts-order-form">New parts order</option>
+      <option value="/stocktake-form">New stocktake</option>
+    </select>
+  </label>
+  <label>Zoom
+    <select id="scale">
+      <option value="fit">Fit to height</option>
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="1">100%</option>
+    </select>
+  </label>
+  <button id="reload" type="button">Reload</button>
+  <button id="sign-out" type="button">Switch account</button>
+  <div class="windows" id="windows"></div>
+  <p class="note">This is the dev database: a nightly copy of production with real customers. Emails and push notifications sent from here can reach real people, so sign in with the test account.</p>
+</header>
+<main id="frames"><p class="empty" id="empty" hidden>All windows are hidden. Turn one on above, or press Show all.</p></main>
+
+<script>
+  // Screen sizes in points. top/bottom are the system bars: we draw them here,
+  // because inside a frame the browser knows nothing about notches or gestures.
+  const DEVICES = {
+    ios: { label: "iPhone", width: 402, height: 874, top: 59, bottom: 34 },
+    android: { label: "Android", width: 412, height: 915, top: 36, bottom: 24 },
+    ipad: { label: "iPad", width: 820, height: 1180, top: 24, bottom: 20 },
+    tablet: { label: "Android tablet", width: 800, height: 1280, top: 24, bottom: 24 },
+  };
+  const THEMES = { light: "light", dark: "dark" };
+  const KEYS = Object.keys(DEVICES).flatMap((device) => Object.keys(THEMES).map((theme) => `${device}:${theme}`));
+  const BORDER = 20;
+  const $ = (id) => document.getElementById(id);
+  const frames = new Map();
+  const toggles = new Map();
+  // Where a window was when it was hidden: it comes back on the same screen.
+  const lastPath = new Map();
+
+  const saved = JSON.parse(localStorage.getItem("roobico-preview.prefs") || "{}");
+  const hidden = new Set((Array.isArray(saved.hidden) ? saved.hidden : []).filter((key) => KEYS.includes(key)));
+
+  function savePrefs() {
+    const prefs = { screen: $("screen").value, scale: $("scale").value, hidden: [...hidden] };
+    localStorage.setItem("roobico-preview.prefs", JSON.stringify(prefs));
+  }
+
+  for (const id of ["screen", "scale"]) {
+    if ([...$(id).options].some((o) => o.value === saved[id])) $(id).value = saved[id];
+    $(id).addEventListener("change", () => {
+      savePrefs();
+      if (id === "scale") return applyScale();
+      lastPath.clear();
+      openEverywhere($("screen").value);
+    });
+  }
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  function currentPath(frame) {
+    try {
+      const { pathname, search } = frame.iframe.contentWindow.location;
+      return frame.iframe.contentWindow.location.href === "about:blank" ? "" : pathname + search;
+    } catch {
+      return "";
+    }
+  }
+
+  function open(frame, path) {
+    if (!frame.iframe.contentWindow) return; // hidden in the meantime
+    frame.startedAt = Date.now();
+    frame.loading.hidden = false;
+    frame.leaving = frame.iframe.contentDocument;
+    frame.iframe.contentWindow.location.assign(path);
+  }
+
+  function openEverywhere(path, except) {
+    for (const frame of frames.values()) if (frame !== except) open(frame, path);
+  }
+
+  function setHidden(keys, hide) {
+    for (const key of keys) {
+      if (hide) hidden.add(key);
+      else hidden.delete(key);
+    }
+    savePrefs();
+    renderFrames();
+  }
+
+  function renderToggles() {
+    for (const [device, { label }] of Object.entries(DEVICES)) {
+      const group = el("div", {}, el("span", { textContent: label }));
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", label);
+      for (const theme of Object.keys(THEMES)) {
+        const key = `${device}:${theme}`;
+        const button = el("button", { type: "button", textContent: theme === "light" ? "Light" : "Dark", title: `Show or hide ${label}, ${theme}` });
+        button.addEventListener("click", () => setHidden([key], !hidden.has(key)));
+        toggles.set(key, button);
+        group.append(button);
+      }
+      $("windows").append(group);
+    }
+    const showAll = el("button", { type: "button", textContent: "Show all" });
+    showAll.addEventListener("click", () => setHidden(KEYS, false));
+    $("windows").append(showAll);
+  }
+
+  function createFrame(key) {
+    const [device, theme] = key.split(":");
+    const d = DEVICES[device];
+    const iframe = el("iframe", { name: `roobico-preview:${device}:${theme}`, title: `${d.label}, ${THEMES[theme]} theme` });
+    const topBar = el("div", { className: "bar" }, el("span", { textContent: "9:41" }), el("span", { className: "cutout" }), el("span", { textContent: "100%" }));
+    const bottomBar = el("div", { className: "bar bottom" });
+    topBar.style.height = `${d.top}px`;
+    bottomBar.style.height = `${d.bottom}px`;
+    const loading = el("div", { className: "loading" }, el("div", { textContent: "Loading the app…" }), el("small", { textContent: "The first load after start can take a couple of minutes" }));
+    const box = el("div", { className: `device ${device} ${theme}` }, topBar, iframe, bottomBar, loading);
+    box.style.width = `${d.width + BORDER}px`;
+    box.style.height = `${d.height + BORDER}px`;
+    const holder = el("div", {}, box);
+    const pathLabel = el("code");
+    const syncButton = el("button", { type: "button", textContent: "Show in all", title: "Open this screen in the other windows" });
+    const hideButton = el("button", { type: "button", textContent: "Hide", title: "Hide this window. Bring it back with the buttons at the top" });
+    const node = el("figure", {}, el("figcaption", {}, el("b", { textContent: `${d.label}, ${THEMES[theme]}` }), pathLabel, syncButton, hideButton), holder);
+    const frame = { device: d, node, box, holder, iframe, topBar, bottomBar, loading, pathLabel, startedAt: Date.now() };
+    syncButton.addEventListener("click", () => openEverywhere(currentPath(frame), frame));
+    hideButton.addEventListener("click", () => setHidden([key], true));
+    iframe.src = lastPath.get(key) || $("screen").value;
+    return frame;
+  }
+
+  function renderFrames() {
+    for (const key of KEYS) {
+      const wanted = !hidden.has(key);
+      toggles.get(key).setAttribute("aria-pressed", String(wanted));
+      if (wanted && !frames.has(key)) frames.set(key, createFrame(key));
+      if (!wanted && frames.has(key)) {
+        // Removed, not just invisible: a hidden window must not use the CPU.
+        lastPath.set(key, currentPath(frames.get(key)));
+        frames.get(key).node.remove();
+        frames.delete(key);
+      }
+    }
+    $("empty").hidden = frames.size > 0;
+    // The order is fixed. Windows already on the page are never moved: moving
+    // an iframe in the DOM reloads it and loses the open screen.
+    let next = null;
+    for (const key of [...KEYS].reverse()) {
+      const frame = frames.get(key);
+      if (!frame) continue;
+      if (!frame.node.isConnected) $("frames").insertBefore(frame.node, next);
+      next = frame.node;
+    }
+    applyScale();
+  }
+
+  function applyScale() {
+    const value = $("scale").value;
+    const free = window.innerHeight - document.querySelector("header").offsetHeight - 90;
+    // transform, not zoom: zoom changes the screen size inside the frame. But
+    // transform does not shrink the space taken, so the wrapper sets it.
+    for (const { device, box, holder, node } of frames.values()) {
+      const scale = value === "fit" ? Math.min(1, Math.max(0.35, free / (device.height + BORDER))) : Number(value);
+      box.style.transform = `scale(${scale})`;
+      node.style.width = `${parseFloat(box.style.width) * scale}px`;
+      holder.style.height = `${parseFloat(box.style.height) * scale}px`;
+    }
+  }
+
+  function edgeColor(doc, y) {
+    let node = doc.elementFromPoint(doc.documentElement.clientWidth / 2, y);
+    for (; node; node = node.parentElement) {
+      const color = doc.defaultView.getComputedStyle(node).backgroundColor;
+      if (color && color !== "transparent" && !/, 0\)$/.test(color)) return color;
+    }
+    return "";
+  }
+
+  // Path label, system bars coloured like the screen, end of the loading state.
+  function refresh() {
+    for (const frame of frames.values()) {
+      frame.pathLabel.textContent = decodeURIComponent(currentPath(frame));
+      const doc = frame.iframe.contentDocument;
+      // Until the new page arrives, the frame still holds the old document.
+      if (!doc || !doc.body || doc === frame.leaving) continue;
+      const drawn = doc.readyState === "complete" && doc.body.innerText.trim() !== "";
+      // Blank for over two minutes: show it as it is, error included.
+      if (drawn || Date.now() - frame.startedAt > 120000) frame.loading.hidden = true;
+      if (!drawn) continue;
+      frame.topBar.style.background = edgeColor(doc, 1);
+      frame.bottomBar.style.background = edgeColor(doc, doc.documentElement.clientHeight - 2);
+    }
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.origin !== location.origin || event.data?.type !== "roobico-preview:session") return;
+    // Let the window that sent this handle its own response first.
+    lastPath.clear();
+    for (const frame of frames.values()) {
+      if (frame.iframe.contentWindow !== event.source) setTimeout(open, 300, frame, $("screen").value);
+    }
+  });
+  window.addEventListener("resize", applyScale);
+  $("reload").addEventListener("click", () => {
+    for (const frame of frames.values()) open(frame, currentPath(frame) || $("screen").value);
+  });
+
+  $("sign-out").addEventListener("click", async () => {
+    try {
+      const res = await fetch("/__preview/sign-out", { method: "POST" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      lastPath.clear();
+      openEverywhere("/login");
+    } catch (e) {
+      alert(`Could not sign out: ${e.message}. Check that the preview is still running.`);
+    }
+  });
+
+  renderToggles();
+  renderFrames();
+  setInterval(refresh, 400);
+</script>
+</body>
+</html>

@@ -40,6 +40,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "preview": "node scripts/preview/start.mjs",
+    "test:preview": "node --test \"scripts/preview/*.test.mjs\"",
     "lint": "expo lint"
   },
   "private": true
