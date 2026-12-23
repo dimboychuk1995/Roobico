@@ -855,6 +855,11 @@ html[data-theme="dark"] .alert-danger {
   color: #fca5a5;
 }
 
+/* Тёмно-коричневый bootstrap-цвет на тёмном фоне не читается. */
+html[data-theme="dark"] .text-warning-emphasis {
+  color: #fbbf24 !important;
+}
+
 html[data-theme="dark"] .alert-warning {
   background: rgba(245, 158, 11, 0.10);
   border-color: rgba(245, 158, 11, 0.30);

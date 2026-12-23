@@ -238,6 +238,24 @@ Part, prefilled with the line's number, description, price and the order's
 vendor; set the unit, minimum stock, selling price, core / misc charges if
 needed → Create, and the line lands on the order), then Create order.
 
+**Put gloves, cleaner or rags on an order without creating a part.** Open the
+order (or the AI Order Reader result) and press **Add to supply** on the line:
+it moves to Non inventory amount as **shop supply**, the order total stays the
+same, stock and the catalog are not touched. Then Save / Create order /
+Confirm order. On the phone: Parts → Orders → **All parts** (or open the
+order) → **Add to supply** on the card. The order is already received?
+Unreceive it first.
+
+**See every part we ordered, line by line, on the phone.** Parts → Orders →
+**All parts**. Parts that are not in your catalog yet are on top with a **New
+part** badge: press **Create part** to add one to the catalog and the order,
+or **Add to supply** if it is a consumable. Search works by part number,
+description, vendor, vendor bill and order number.
+
+**Confirm vendor orders from the phone.** Parts → Orders → **Not confirmed ·
+N** → open the order → Create part / Add to supply on the new lines →
+**Confirm order** (or **Reject**).
+
 **AI put the whole line amount into the price.** This is now corrected
 automatically: the reader extracts the unit price and the printed line
 amount separately and, when they disagree, uses line amount ÷ qty (hover
@@ -302,8 +320,8 @@ window) or add the address as an extra notification email in the vendors'
 portals. Forwarding everything is fine — non-orders are ignored. Each
 confirmation/invoice becomes a parts order with the red **Not confirmed**
 badge; open it (Confirm button), add unmatched lines with "Create & Add"
-(the full part form, prefilled from the line and the order's vendor),
-check prices, press **Confirm order**. Not an order? **Reject**. Gmail asks
+(the full part form, prefilled from the line and the order's vendor) or, for
+consumables, "Add to supply", check prices, press **Confirm order**. Not an order? **Reject**. Gmail asks
 for a confirmation code first — it is the subject of the email in
 **Inbox history** in the same window.
 
@@ -564,13 +582,14 @@ the tab is in the background (it catches up as soon as you come back).
 
 **Check the schedule from the phone (mechanic: "what's my day?").** Open
 the **Calendar** tab in the app — every role with "View calendar" has it,
-mechanics included. Tap the person icon for **Only mine**: only the
-appointments you are assigned to remain; the choice sticks. Tap the view
-icon (top-left) for Schedule / Day / 3 Day / Week / Month; tap the month
+mechanics included. It shows one day by status: Scheduled, In Progress,
+Completed. Tap the person icon for **Only mine**: only the
+appointments you are assigned to remain; the choice sticks. Tap a day in the
+week strip or swipe for another day; tap the month
 name to jump to a date. Tap an appointment for its details: a linked one
 has **Open work order** to go straight to the job, an unlinked one gives
 a mechanic **Start work**, which builds the WO from it. Office users can
-create an appointment from the **+** button or an empty slot and turn it
+create an appointment with the **+** button and turn it
 into a WO with **Create work order** — customer and unit are carried
 over and the appointment is linked automatically.
 

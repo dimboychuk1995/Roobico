@@ -352,14 +352,13 @@ checks each request itself and answers 403 if the key is missing.
   the work order) — delete it once more, or update the app.
 - A floating **hide-keyboard button** appears above the keyboard on every
   screen while typing.
-- **Calendar**: the shop schedule in a Google-Calendar-style layout — see
-  "Calendar on the phone" below.
+- **Calendar**: the day's appointments by status — see "Calendar on the
+  phone" below.
 - **Customers**: list/search, customer and unit pages, forms.
 - **Parts**: Stock (with cross references ⇆, minimum-stock badges and the
   All / Below min / Near min chips — see "Parts on the phone" below),
-  Orders (parts orders incl. AI invoice scan; **Receive** here asks only
-  for the vendor bill and receives every line as ordered — a partial
-  receipt with the real quantities is done on the web), Counts
+  Orders (confirmed, not confirmed and every ordered part line by line —
+  see "Parts orders on the phone" below; AI invoice scan), Counts
   (stocktakes).
 - **More**: global Search, Vendors, Reports (all standard reports with
   period chips), Settings — **Active shop** switching and account info.
@@ -387,71 +386,97 @@ checks each request itself and answers 403 if the key is missing.
   inventory is not tracked). The minimum and the unit are set on the web in
   the part form; the phone only shows them.
 
+### Parts orders on the phone
+
+**Parts → Orders** has three chips (needs "View parts orders"):
+
+- **Confirmed** — the regular orders: typed in, scanned, or confirmed from
+  an email. Each card shows the vendor, number of lines, total and what is
+  still unpaid.
+- **Not confirmed · N** — orders the AI created from vendor emails that wait
+  for a person; N is how many (the chip is red while there are any). A card
+  also says how many of its lines are not in the parts catalog.
+- **All parts** — every line of every order, one card per part: part number,
+  description, quantity × price, total, order #, vendor, date and a badge
+  (New part / Supply / Not confirmed / Ordered / Received). Lines that are
+  **not in the catalog yet come first**, then the newest orders. Search by
+  part number, description, vendor, vendor bill or order number. Tap a card
+  to open its order. Returns are not in this list.
+
+Buttons on a line — in **All parts** and inside an order:
+
+- **Create part** (only on a **New part** line; needs "Edit parts orders" and
+  "Create parts") — a short form prefilled from the line: part number,
+  description, quantity, unit cost, optional selling price and core charge,
+  "Track inventory". **Create & add** adds the part to the catalog and to
+  the order in one step. If a part with that number already exists, that part
+  is used — no duplicate. Unit of measure, minimum stock, category and the
+  other fields are set later on the web.
+- **Add to supply** (needs "Edit parts orders") — for a consumable that
+  should not be a stock part (cleaner, gloves, rags). The line becomes a
+  **shop supply** line of the same order: the cost stays on the order, no
+  part is created and stock does not change. You can correct the description
+  and the amount first; the amount must be greater than 0.
+
+A **received** order has no such buttons — on the web open it and press
+Unreceive first. If somebody changed the order a moment earlier, the app says
+so, reloads it and changes nothing: just repeat the action.
+
+**Confirm an order from email on the phone**: Not confirmed → open the order.
+On top you see who sent the email; then the lines that are not in the
+catalog, the matched parts and the totals. Decide on every new line (Create
+part or Add to supply) and press **Confirm order** — lines you left undecided
+are dropped, and the app says how many before you agree. **Reject** removes
+an order that is not for your shop. After confirming, **Receive order** and
+**Record payment** appear. Tapping the "new order from email" notification
+opens that order. **Receive** on the phone asks only for the vendor bill and
+receives every line as ordered; a partial receipt with the real quantities
+and changing quantities or prices are done on the web.
+
 ### Calendar on the phone
 
 The **Calendar** tab shows the same appointments as the web calendar
-(needs "View calendar", which every default role has, mechanics included)
-and works like Google Calendar on a phone:
+(needs "View calendar", which every default role has, mechanics included).
+There is one view — the board **by status**, the same as **By status** on
+the web. The hourly grid, Week, Month and Schedule views exist only on the
+web; older app versions still have them until the app is updated.
 
-- **Views** — tap the icon at the top-left to switch: **Schedule** (a
-  running list of days with events, empty days skipped, "Show earlier /
-  Show more" extend the list), **Day** (hourly timeline with a week strip
-  above it), **3 Day**, **Week** (the whole week always fits the screen)
-  and **Month** (a full-screen grid with coloured event chips; tap a day
-  to open it in Day view). The app remembers the last view. Swipe
-  left/right in any grid to move to the next/previous day, 3 days, week
-  or month. **The calendar is the only screen of the app that rotates**:
-  turn the phone sideways for a wider Week / 3 Day grid (the rest of the
-  app stays portrait).
-- **Pinch to zoom** (Day / 3 Day / Week) — pinch up/down with two fingers
-  to stretch or squeeze the hours (the spot under your fingers stays
-  put); pinch left/right in 3 Day or Week to make the days wider — zoom
-  a portrait phone week in until the mechanic lanes appear, then the grid
-  scrolls sideways. The zoom level is remembered; the view menu
-  (top-left icon) gets a **Reset zoom** item while it is changed.
-- **Jump to a date** — tap the month name in the header to drop down a
-  month picker (dots mark days with events); the square "today" icon
-  returns to today.
-- **What is on the grid** — the shop's **appointments**, the same ones
-  the web calendar shows: colour = appointment status (the statuses and
-  colours set on the web), the title (the office's note — phone number,
-  job list), customer and unit. An appointment linked to a work order
-  also shows the WO number and the live work-order state (Not started /
-  In progress / Mechanic done / Completed / Paid). Work orders themselves
-  are not drawn on the calendar — a job is on the schedule only when
-  somebody planned it as an appointment. Mechanics see "Paid" as
-  "Completed" and never see money here.
-- **Mechanic lanes** — in Day, 3 Day and Week every day is split into one
-  column per mechanic of the shop (each mechanic has a colour, as on the
-  web), empty future days included; an "Unassigned" lane (grey "–")
-  appears only when an appointment has no mechanic. The marker row under
-  the dates names the lanes. **Tap an empty slot inside a lane and the
-  new appointment is already assigned to that mechanic.** In Week the
-  whole week always stays on the screen, so lanes appear there only when
-  they have room — turn the phone sideways or use an iPad; in a portrait
-  phone week each day is one column and the blocks carry the mechanic's
-  initials badge instead. In Day / 3 Day the lanes keep a readable width
-  and the grid scrolls sideways if a shop has many mechanics (the time
-  column stays; ‹ › next to the dates move between days). The lanes can
-  be switched off in the view menu (top-left icon → "Mechanic lanes");
-  "Only mine" hides them automatically.
+- **The board** — one day at a time in three groups with a counter on each:
+  **Scheduled**, **In Progress**, **Completed**. On a phone they go one under
+  another; on a tablet, or with the phone turned sideways, they stand side
+  by side (the calendar is the only screen of the app that rotates).
+  Confirmed and your shop's own statuses sit in Scheduled with a small label
+  saying which status it is. **Cancelled (N)** is a folded line at the
+  bottom: tap it to see those appointments.
+- **A card** shows the planned time, the title (the office's note — phone
+  number, job list), customer, unit, the mechanics with their colours and
+  "WO #…" when a work order is linked. When mechanics have worked on it, the
+  card also shows who and for how long ("Mike 1h 20m ▶" — ▶ means the timer
+  is running now). Work orders themselves are not on the board — a job is
+  there only when somebody planned it as an appointment. Mechanics never see
+  money here.
+- **Another day** — tap a day in the week strip, swipe the board left or
+  right for the next / previous day, use ‹ › to jump a week, or tap the
+  month name for a month picker. A dot under a date means there are
+  appointments that day. The square icon with the number returns to today.
 - **Only mine** — the person icon in the header keeps only the
   appointments you are assigned to (alone or as part of a crew). Handy
   for a mechanic's "what's my day"; the choice is remembered.
-- **Open an appointment** — tap a block for the details: time, customer,
+- **Open an appointment** — tap a card for the details: time, customer,
   unit, mechanic(s), presets and the note. A linked appointment shows
   "Linked to WO #…", the work-order state and **Open work order**, which
   opens the WO screen (mechanics get their mechanic view with timers).
-- **Create an appointment** (needs "Create appointments") — tap an empty
-  slot (30-minute steps) or the **+** button. Fields: optional title,
-  customer (search), unit chips, start/end (tap the time, pick an hour
-  from the strip and :00 / :15 / :30 / :45), **mechanics** — tap one or
-  several chips; the plan then shows in every one of their lanes. The
-  date is the day you tapped (the form only shows it). Two appointments
-  of one mechanic may overlap — nothing refuses the slot; the web
-  calendar draws such blocks side by side.
+- **Create an appointment** (needs "Create appointments") — open the day
+  you need on the board and press **+**: the date is the open day (the form
+  only shows it). Fields: optional title, customer (search), unit chips,
+  start/end (tap the time, pick an hour from the strip and :00 / :15 / :30 /
+  :45; it starts with the next hour today and 9:00 on other days),
+  **mechanics** — tap one or several chips. Two appointments of one
+  mechanic may overlap — nothing refuses the slot; the web calendar draws
+  such blocks side by side.
 - **Edit / status / delete** — in the event details: status chips switch
-  the appointment status in one tap ("Edit appointments"), **Edit** opens
+  the appointment status in one tap ("Edit appointments") and the card moves
+  to that group, **Edit** opens
   the full form, **Delete** removes it ("Delete appointments"). **Create
   work order** (office roles with "Create work orders") opens the new-WO
   form with the customer, unit, one job per preset and the note
@@ -497,8 +522,8 @@ and works like Google Calendar on a phone:
   changes up within a few seconds (it is live — it checks for changes
   every 3 seconds); the phone reloads whenever you return to the tab or
   pull down.
-- Pull down in Day/3 Day/Week/Schedule to refresh; the calendar also
-  reloads every time you return to the tab.
+- Pull the board down to refresh; it also reloads every time you return to
+  the tab.
 
 ### Push notifications (managers)
 

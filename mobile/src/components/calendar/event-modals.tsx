@@ -304,8 +304,6 @@ export type EventFormState =
       date: Date;
       startMin: number;
       endMin: number;
-      /** Тап в дорожке механика — он уже выбран; в форме можно добавить ещё. */
-      mechanics?: Mechanic[];
     }
   | { mode: "edit"; event: CalendarEvent };
 
@@ -358,7 +356,7 @@ export function EventFormModal({
       setTitle("");
       setCustomer(null);
       setUnit(null);
-      setSelectedMechanics(state.mechanics || []);
+      setSelectedMechanics([]);
       setDate(startOfDay(state.date));
       setStartMin(state.startMin);
       setEndMin(state.endMin);
@@ -553,7 +551,7 @@ export function EventFormModal({
               </View>
             ) : null}
 
-            {/* Дата — день, по которому тапнули (или день записи): только показываем */}
+            {/* Дата — открытый на доске день (или день записи): только показываем */}
             <View style={[styles.dateRow, { borderColor: theme.border, backgroundColor: theme.surfaceSoft }]}>
               <Ionicons name="calendar-outline" size={16} color={theme.muted} />
               <Text style={{ color: theme.text, fontWeight: "600", fontSize: 15 }}>{fmtDayShort(date)}</Text>

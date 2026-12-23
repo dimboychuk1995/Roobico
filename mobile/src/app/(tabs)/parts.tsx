@@ -4,14 +4,18 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ListScreen } from "@/components/list-screen";
+import { LineAction, OrderLineCard, OrderLineDialogs } from "@/components/parts-order-lines";
 import { Badge, RowCard } from "@/components/ui";
 import {
   PartRow,
   PartStockLevel,
   PartsListResponse,
+  PartsOrderLine,
   PartsOrderRow,
+  PartsOrderState,
   StocktakeRow,
   fetchParts,
+  fetchPartsOrderLines,
   fetchPartsOrders,
   fetchStocktakes,
   money,
@@ -21,8 +25,25 @@ import {
 import { useHasPermission } from "@/context/auth";
 import { useTheme } from "@/lib/theme";
 
-// Фильтр «ниже / близко к минимуму» помним между запусками, как вид календаря.
+// Фильтр «ниже / близко к минимуму» помним между запусками.
 const STOCK_LEVEL_KEY = "roobico.parts.stockLevel";
+
+// Парт-ордеры: подтверждённые, из почты без подтверждения и все строки подряд.
+type OrdersView = PartsOrderState | "lines";
+
+const ORDERS_VIEWS: { key: OrdersView; label: string }[] = [
+  { key: "confirmed", label: "Confirmed" },
+  { key: "not_confirmed", label: "Not confirmed" },
+  { key: "lines", label: "All parts" },
+];
+
+const ORDERS_EMPTY: Record<PartsOrderState, { title: string; hint: string }> = {
+  confirmed: { title: "No parts orders found", hint: "Create an order to track vendor purchases." },
+  not_confirmed: {
+    title: "Nothing to confirm",
+    hint: "Orders the AI creates from vendor emails wait here for your confirmation.",
+  },
+};
 
 type StockFilter = PartStockLevel | "";
 
@@ -104,6 +125,7 @@ function PartCard({ item }: { item: PartRow }) {
 function OrderCard({ item }: { item: PartsOrderRow }) {
   const theme = useTheme();
   const isReturn = !!item.is_return;
+  const lineCount = item.items_count + item.unmatched_count;
   return (
     <RowCard>
       <View style={styles.topRow}>
@@ -112,6 +134,8 @@ function OrderCard({ item }: { item: PartsOrderRow }) {
         </Text>
         {isReturn ? (
           <Badge label={`Return · #${item.return_for_order_number ?? "—"}`} tone="danger" />
+        ) : item.needs_confirmation ? (
+          <Badge label="Not confirmed" tone="danger" />
         ) : item.status === "received" ? (
           <Badge label="Received" tone="success" />
         ) : (
@@ -123,7 +147,7 @@ function OrderCard({ item }: { item: PartsOrderRow }) {
       </Text>
       <View style={styles.bottomRow}>
         <Text style={{ color: theme.muted, fontSize: 13 }}>
-          {item.items_count} item{item.items_count === 1 ? "" : "s"} · {item.created_at}
+          {lineCount} line{lineCount === 1 ? "" : "s"} · {item.created_at}
         </Text>
         <Text
           style={[
@@ -134,7 +158,12 @@ function OrderCard({ item }: { item: PartsOrderRow }) {
           {isReturn ? `-${money(Math.abs(item.total_amount))}` : money(item.total_amount)}
         </Text>
       </View>
-      {!isReturn && item.payment_status !== "paid" ? (
+      {item.unmatched_count > 0 ? (
+        <Text style={{ color: theme.warning, fontSize: 12, fontWeight: "600" }}>
+          {item.unmatched_count} not in the parts catalog
+        </Text>
+      ) : null}
+      {!isReturn && !item.needs_confirmation && item.payment_status !== "paid" ? (
         <Text style={{ color: theme.warning ?? "#b45309", fontSize: 12, fontWeight: "600" }}>
           Unpaid {money(item.remaining_balance)}
         </Text>
@@ -188,6 +217,10 @@ export default function PartsScreen() {
   const [stockLevel, setStockLevel] = useState<StockFilter>("");
   const [stockPrefReady, setStockPrefReady] = useState(false);
   const [counts, setCounts] = useState<PartsListResponse["counts"]>(undefined);
+  const [ordersView, setOrdersView] = useState<OrdersView>("confirmed");
+  const [unconfirmedCount, setUnconfirmedCount] = useState(0);
+  const [lineAction, setLineAction] = useState<LineAction | null>(null);
+  const [linesVersion, setLinesVersion] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -215,6 +248,53 @@ export default function PartsScreen() {
         return data;
       }),
     [stockLevel]
+  );
+
+  const fetchOrdersPage = useCallback(
+    (q: string, page: number) =>
+      fetchPartsOrders(q, page, ordersView === "not_confirmed" ? "not_confirmed" : "confirmed").then((data) => {
+        setUnconfirmedCount(data.counts?.not_confirmed ?? 0);
+        return data;
+      }),
+    [ordersView]
+  );
+  const fetchLinesPage = useCallback(
+    (q: string, page: number) =>
+      fetchPartsOrderLines(q, page).then((data) => {
+        setUnconfirmedCount(data.counts?.not_confirmed ?? 0);
+        return data;
+      }),
+    []
+  );
+
+  const ordersViewRow = (
+    <View style={styles.filterRow}>
+      {ORDERS_VIEWS.map((v) => {
+        const active = ordersView === v.key;
+        // Неподтверждённые ждут человека — чип со счётчиком красный.
+        const waiting = v.key === "not_confirmed" && unconfirmedCount > 0;
+        const color = waiting ? theme.danger : theme.primary;
+        return (
+          <Pressable
+            key={v.key}
+            onPress={() => setOrdersView(v.key)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: active ? color : theme.surface,
+                borderColor: active || waiting ? color : theme.border,
+              },
+            ]}
+          >
+            <Text style={{ color: active ? "#fff" : waiting ? color : theme.text, fontWeight: "600", fontSize: 12 }}>
+              {waiting ? `${v.label} · ${unconfirmedCount}` : v.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 
   const stockFilterRow = (
@@ -290,11 +370,52 @@ export default function PartsScreen() {
     </View>
   );
 
+  const ordersHeader = (
+    <>
+      {segmentBar}
+      {ordersViewRow}
+    </>
+  );
+
+  if (segment === "orders" && ordersView === "lines") {
+    return (
+      <>
+        <ListScreen<PartsOrderLine>
+          key="order-lines"
+          fetchPage={fetchLinesPage}
+          reloadKey={linesVersion}
+          renderItem={(line) => (
+            <OrderLineCard
+              line={line}
+              showOrder
+              onPress={() => router.push({ pathname: "/parts-order/[id]", params: { id: line.order_id } })}
+              onAction={setLineAction}
+            />
+          )}
+          keyExtractor={(line) => line.id}
+          searchPlaceholder="Part, vendor or order #..."
+          emptyTitle="No parts on orders"
+          emptyHint="Every line of every parts order shows up here."
+          header={ordersHeader}
+        />
+        <OrderLineDialogs
+          action={lineAction}
+          onClose={() => setLineAction(null)}
+          onDone={() => {
+            setLineAction(null);
+            setLinesVersion((n) => n + 1);
+          }}
+        />
+      </>
+    );
+  }
+
   if (segment === "orders") {
+    const empty = ORDERS_EMPTY[ordersView === "not_confirmed" ? "not_confirmed" : "confirmed"];
     return (
       <ListScreen<PartsOrderRow>
-        key="orders"
-        fetchPage={fetchPartsOrders}
+        key={`orders-${ordersView}`}
+        fetchPage={fetchOrdersPage}
         renderItem={(item) => (
           <Pressable
             onPress={() => router.push({ pathname: "/parts-order/[id]", params: { id: item.id } })}
@@ -304,9 +425,9 @@ export default function PartsScreen() {
         )}
         keyExtractor={(item) => item.id}
         searchPlaceholder="Search orders..."
-        emptyTitle="No parts orders found"
-        emptyHint="Create an order to track vendor purchases."
-        header={segmentBar}
+        emptyTitle={empty.title}
+        emptyHint={empty.hint}
+        header={ordersHeader}
       />
     );
   }

@@ -20,8 +20,8 @@ cd deploy\appstore_screenshots; node proxy.mjs .\dist
 node capture.mjs; node capture.mjs dark
 ```
 
-Календарь снимается через `/calendar?view=day&date=2026-08-04` — экран
-понимает эти параметры. Playwright/sharp ставятся `npm install` в этой папке.
+Календарь снимается через `/calendar?date=2026-08-04` — экран
+понимает этот параметр. Playwright/sharp ставятся `npm install` в этой папке.
 
 ## Как снять сырые скриншоты с устройства
 

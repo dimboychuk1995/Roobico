@@ -5,7 +5,7 @@
  * fetchPage/renderItem.
  */
 import { useFocusEffect } from "expo-router";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -30,6 +30,8 @@ interface ListScreenProps<T> {
   header?: React.ReactNode;
   /** Дебаунсенное значение поиска — для доп. секций поверх списка (напр., юниты). */
   onQueryChange?: (q: string) => void;
+  /** Сменилось — список тихо перечитывается (строку изменили прямо в нём). */
+  reloadKey?: number;
 }
 
 export function ListScreen<T>({
@@ -41,6 +43,7 @@ export function ListScreen<T>({
   emptyHint,
   header,
   onQueryChange,
+  reloadKey = 0,
 }: ListScreenProps<T>) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -96,6 +99,11 @@ export function ListScreen<T>({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
   );
+
+  useEffect(() => {
+    if (reloadKey) load(queryRef.current.trim(), 1, "replace");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadKey]);
 
   const onSearchChange = (text: string) => {
     setQuery(text);

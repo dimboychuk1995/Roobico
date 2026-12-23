@@ -252,6 +252,7 @@ export interface ListResponse<T> {
   items: T[];
   pagination: Pagination;
   totals?: Record<string, number>;
+  counts?: Record<string, number>;
 }
 
 export interface DashboardMetrics {
@@ -1348,19 +1349,131 @@ export interface PartsOrderRow {
   created_at: string;
   is_return?: boolean;
   return_for_order_number?: number | string | null;
+  /** Заказ создан AI из письма и ещё не подтверждён человеком. */
+  needs_confirmation: boolean;
+  /** Сколько строк письма не нашлось в каталоге партов. */
+  unmatched_count: number;
 }
 
-export function fetchPartsOrders(q: string, page: number) {
-  const params = new URLSearchParams();
+export type PartsOrderState = "confirmed" | "not_confirmed";
+
+export function fetchPartsOrders(q: string, page: number, state: PartsOrderState) {
+  const params = new URLSearchParams({ state });
   if (q) params.set("q", q);
   params.set("page", String(page));
   return request<ListResponse<PartsOrderRow>>(`/api/mobile/parts_orders?${params.toString()}`);
+}
+
+/**
+ * Строка парт-ордера: парт заказа (item), строка письма, которой нет в
+ * каталоге (unmatched), или расходник (supply). index — номер строки внутри
+ * своего списка в заказе: по нему сервер её находит и сверяет.
+ */
+export interface PartsOrderLine {
+  id: string;
+  order_id: string;
+  order_number: number | string | null;
+  vendor: string;
+  vendor_bill: string;
+  status: string;
+  needs_confirmation: boolean;
+  date: string;
+  source: "item" | "unmatched" | "supply";
+  index: number;
+  part_id: string;
+  part_number: string;
+  description: string;
+  quantity: number | null;
+  price: number | null;
+  core_charge: number;
+  total: number;
+  editable: boolean;
+}
+
+/** Все строки всех парт-ордеров: новые парты сверху, дальше от новых заказов к старым. */
+export function fetchPartsOrderLines(q: string, page: number) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  params.set("page", String(page));
+  return request<ListResponse<PartsOrderLine>>(`/api/mobile/parts_order_lines?${params.toString()}`);
+}
+
+/** Строка заказа → расходник (shop supply): сумма остаётся в заказе, на склад не приходует. */
+export function moveOrderLineToSupply(line: PartsOrderLine, supplyDescription: string, amount: number) {
+  return request<{ ok: boolean }>(`/parts/api/orders/${encodeURIComponent(line.order_id)}/lines/to-supply`, {
+    method: "POST",
+    body: JSON.stringify({
+      source: line.source,
+      index: line.index,
+      part_id: line.part_id,
+      part_number: line.part_number,
+      description: line.description,
+      supply_description: supplyDescription,
+      amount,
+    }),
+  });
+}
+
+export interface NewPartFields {
+  part_number: string;
+  description: string;
+  average_cost: number;
+  do_not_track_inventory: boolean;
+  has_selling_price: boolean;
+  selling_price: number;
+  core_has_charge: boolean;
+  core_cost: number;
+}
+
+/** Строка письма → новый парт (или существующий с таким номером) + строка заказа. */
+export function addOrderLineAsPart(line: PartsOrderLine, part: NewPartFields, quantity: number, price: number) {
+  return request<{ ok: boolean; part_id: string; part_created: boolean }>(
+    `/parts/api/orders/${encodeURIComponent(line.order_id)}/lines/add-part`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        index: line.index,
+        part_number: line.part_number,
+        description: line.description,
+        quantity,
+        price,
+        include_core: part.core_has_charge,
+        part,
+      }),
+    }
+  );
+}
+
+/** Подтвердить заказ из письма; неразобранные строки письма при этом отбрасываются. */
+export function confirmPartsOrder(id: string) {
+  return request<{ ok: boolean }>(`/parts/api/orders/${encodeURIComponent(id)}/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ drop_unmatched: true }),
+  });
+}
+
+export function rejectPartsOrder(id: string) {
+  return request<{ ok: boolean }>(`/parts/api/orders/${encodeURIComponent(id)}/reject`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export interface PartsOrderDetail {
   id: string;
   order_number?: number | string | null;
   vendor_id: string;
+  vendor_name: string;
+  needs_confirmation: boolean;
+  unmatched_items: { index: number; part_number: string; description: string; quantity: number; price: number }[];
+  /** Письмо, из которого создан заказ; null — заказ создан руками. */
+  source: {
+    from_email: string;
+    from_name: string;
+    subject: string;
+    vendor_ref: string;
+    vendor_created: boolean;
+  } | null;
   status: string;
   vendor_bill: string;
   order_date: string;

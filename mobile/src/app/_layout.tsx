@@ -16,9 +16,9 @@ SplashScreen.preventAutoHideAsync();
 loadThemePreference();
 
 /**
- * Тап по push-уведомлению → экран WO. Покрывает и запущенное приложение,
+ * Тап по push-уведомлению → экран WO или парт-ордера из почты. Покрывает и запущенное приложение,
  * и холодный старт (useLastNotificationResponse отдаёт «догоняющий» ответ).
- * Если WO из другого магазина — сначала переключаем активный магазин.
+ * Если он из другого магазина — сначала переключаем активный магазин.
  */
 function PushNotificationRouter() {
   const { session, setActiveShop } = useAuth();
@@ -32,7 +32,8 @@ function PushNotificationRouter() {
 
     const data = response.notification.request.content.data as Record<string, unknown>;
     const workOrderId = String(data?.work_order_id || "");
-    if (!workOrderId) return;
+    const partsOrderId = data?.type === "parts_order_email" ? String(data?.order_id || "") : "";
+    if (!workOrderId && !partsOrderId) return;
     handledId.current = id;
 
     (async () => {
@@ -44,7 +45,7 @@ function PushNotificationRouter() {
           return; // нет доступа к магазину — остаёмся где были
         }
       }
-      router.push(`/work-order/${workOrderId}`);
+      router.push(workOrderId ? `/work-order/${workOrderId}` : `/parts-order/${partsOrderId}`);
     })();
   }, [response, session, setActiveShop]);
 

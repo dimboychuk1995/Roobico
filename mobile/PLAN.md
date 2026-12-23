@@ -56,6 +56,21 @@ DataMatrix, QR, PDF417) живьём: навёл — подхватилось, �
 в вебе и mobile). Тап по пушу открывает WO (с переключением магазина).
 В Expo Go remote push не работает (SDK 53+) — проверять в TestFlight-сборке.
 
+**Календарь — только доска по статусам** (2026-12-23, решение владельца):
+один день, колонки Scheduled / In progress / Completed, как «By status» на
+вебе; на телефоне друг под другом, от 700 px — рядом
+(`src/components/calendar/status-board.tsx`). Schedule / Day / 3 Day / Week /
+Month, дорожки механиков и pinch-zoom удалены — ниже по тексту они описаны
+как история. Форма записи, деталка, «Start work», «только мои», поворот
+экрана остались.
+
+**Парт-ордеры построчно** (2026-12-23): Parts → Orders → Confirmed / Not
+confirmed / All parts (`GET /api/mobile/parts_orders?state=`,
+`GET /api/mobile/parts_order_lines`); на строке Create part и Add to supply
+(`POST /parts/api/orders/<id>/lines/add-part`, `…/lines/to-supply`), в заказе
+из почты — Confirm / Reject. Логика строк —
+`app/blueprints/parts/services/order_lines.py`.
+
 **Календарь v2 готов** (2026-11-02): отдельная вкладка для всех с
 `calendar.view` — механик тоже (таб-бар у механика показывается, когда
 вкладок две). Виды как в Google Calendar: Schedule / Day / 3 Day / Week /
@@ -201,7 +216,7 @@ labor-scope авторизация, выбор кандидатов при AI-с
 
 ## v3 — Календарь, отчёты, вложения, PDF
 
-- [x] Calendar: Schedule/Day/3 Day/Week/Month, создание/редактирование записи, WO-блоки
+- [x] Calendar: доска по статусам на день, создание/редактирование записи
   (все `/calendar/api/*` уже JSON: events, customers, units, presets,
   mechanics, statuses)
 - [ ] Reports: standard-отчёты таблицей (`/reports/api/standard/<key>`

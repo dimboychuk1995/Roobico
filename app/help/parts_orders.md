@@ -137,12 +137,45 @@ Button **"Order"** on the Parts page. One order = one vendor.
 5. **Non inventory amount** section — spending that is not parts and does not
    touch stock: types **shop supply / tools / utilities / payment to another
    service**, plus description and amount. An order may consist of
-   non-inventory lines only.
+   non-inventory lines only. A part line that turns out to be a consumable
+   does not have to be retyped here: use **Add to supply** on it (next
+   section).
 6. **Create order**. The order gets an internal sequential **Order #**
    (starts at 1000) and status **ordered**, payment status **Unpaid**.
 
 The vendor's own invoice number is NOT entered here — it is entered as
 **"Vendor Bill"** when receiving the order.
+
+### Add to supply (a line that is not a stock part)
+
+Vendors put consumables — brake cleaner, gloves, rags, zip ties — on the same
+invoice as parts. To keep them out of the catalog and stock, press **Add to
+supply** on the line. The button is:
+
+- on every part line of the order (hover the row, next to **Remove**; on a
+  touch screen it is always visible);
+- on the lines of the **AI Order Reader**, both matched and new;
+- on the lines of an email order that were not found in the catalog;
+- in the phone app — see "Parts orders on the phone" in the mobile help.
+
+What happens: the line leaves the parts list and appears under **Non
+inventory amount** as **shop supply** with "part number — description" and
+the line's total (with the core charge, if it was on). **The order total does
+not change**, no part is created and stock is not touched. In reports the
+money counts as Shop Supply spending. On the web the change is saved
+together with the order (**Create order**, **Save** or **Confirm order**); on
+the phone at once.
+
+- "Enter the price of this line first" — the amount must be greater than 0:
+  fill in the price and press again.
+- Pressed by mistake? Before saving, close the dialog without saving. Later:
+  remove the shop supply line and add the part with **Find part**.
+- No button on the lines? The order is **received**: press **Unreceive**
+  first, then it can be edited.
+
+This is about what the shop **buys**. The "Shop supply" amount charged to the
+customer on a work order is a separate percentage of labor and does not
+change.
 
 ## AI Order Reader (scan a vendor invoice)
 
@@ -165,6 +198,9 @@ review panel:
   the order's vendor; after **Create** the part is added to the order with
   the line's quantity and price. **Create & Add All** walks through the new
   lines one by one in the same form (Cancel skips a line and moves on).
+- **Add to supply** on any line, matched or new — a consumable goes on the
+  order as shop supply instead of a part (see "Add to supply" above). "Add
+  All" and "Create & Add All" skip such lines.
 
 **Price = unit price, never the line amount.** The reader extracts two
 numbers per line — the net unit price and the printed line amount (Ext /
@@ -294,12 +330,18 @@ the Status column (or **Edit**). The order dialog opens with a yellow
   stock, selling price, do-not-track, core charge, misc charges, vendor /
   category / location), prefilled with the line's part number, description
   and price and with the order's vendor; after **Create** the part is put
-  on the order with the line's quantity and price. Lines you do not add
-  (freight, tax, mistakes) are dropped on confirm.
+  on the order with the line's quantity and price. For a consumable press
+  **Add to supply** instead: its cost stays on the order as shop supply and
+  no part is created. Lines you do neither with (freight, tax, mistakes)
+  are dropped on confirm. You can stop half-way: **Save** keeps the order not
+  confirmed, and only the lines you have not decided on are still listed.
 
 Check quantities and prices in the main items table, then press
 **Confirm order**. Changes are saved and the flag is removed — from now on it
 is a normal order: receive it, pay it, return items.
+
+The same can be done in the phone app: Parts → Orders → **Not confirmed**
+(see "Parts orders on the phone" in the mobile help).
 
 **Reject** (in the dialog or in the row) removes the order when the email was
 not an order for this shop. The email is kept in the inbox history as

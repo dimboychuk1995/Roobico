@@ -1,23 +1,9 @@
 /**
- * Общие утилиты календаря: даты (без библиотек), раскладка пересекающихся
- * событий по колонкам, цвета и фильтры. Время событий — настенные часы
- * магазина без зоны; телефон считается в той же зоне (как и раньше).
+ * Общие утилиты календаря: даты (без библиотек), колонки доски статусов,
+ * цвета. Время событий — настенные часы магазина без зоны; телефон считается
+ * в той же зоне.
  */
 import { CalendarEvent, CalendarStatus } from "@/lib/api";
-
-export type CalendarView = "schedule" | "day" | "3day" | "week" | "month";
-
-export const VIEWS: { key: CalendarView; label: string; icon: string }[] = [
-  { key: "schedule", label: "Schedule", icon: "list-outline" },
-  { key: "day", label: "Day", icon: "calendar-clear-outline" },
-  { key: "3day", label: "3 Day", icon: "albums-outline" },
-  { key: "week", label: "Week", icon: "calendar-outline" },
-  { key: "month", label: "Month", icon: "grid-outline" },
-];
-
-export const HOUR_H = 60;
-export const GUTTER_W = 46;
-export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -26,7 +12,6 @@ export const MONTHS = [
 /** Пн-первый порядок, как на веб-календаре. */
 export const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 export const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export const DAY_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -106,142 +91,25 @@ export function eventEnd(ev: CalendarEvent): Date {
   return parseEventDate(ev.end_time);
 }
 
-/** Дни, которые рисует вид. Месяц — 6 недель от понедельника недели 1-го числа. */
-export function visibleDays(view: CalendarView, selected: Date): Date[] {
-  switch (view) {
-    case "day":
-      return [startOfDay(selected)];
-    case "3day":
-      return [0, 1, 2].map((i) => addDays(startOfDay(selected), i));
-    case "week": {
-      const ws = startOfWeek(selected);
-      return Array.from({ length: 7 }, (_, i) => addDays(ws, i));
-    }
-    case "month": {
-      const gs = startOfWeek(startOfMonth(selected));
-      return Array.from({ length: 42 }, (_, i) => addDays(gs, i));
-    }
-    case "schedule":
-    default:
-      return [startOfDay(selected)];
-  }
-}
-
-/** Шаг навигации «вперёд/назад» для вида. */
-export function shiftSelected(view: CalendarView, selected: Date, dir: 1 | -1): Date {
-  switch (view) {
-    case "day":
-      return addDays(selected, dir);
-    case "3day":
-      return addDays(selected, 3 * dir);
-    case "week":
-      return addDays(selected, 7 * dir);
-    case "month":
-      return addMonths(selected, dir);
-    case "schedule":
-    default:
-      return addDays(selected, 7 * dir);
-  }
-}
-
 export interface DateRange {
   start: Date;
   end: Date; // исключительно
 }
 
-/** Диапазон данных для вида: всегда полные недели, чтобы точки на ленте/пикере не моргали. */
-export function rangeForView(view: CalendarView, selected: Date, scheduleWeeks = 5): DateRange {
-  if (view === "month") {
-    const start = startOfWeek(startOfMonth(selected));
-    return { start, end: addDays(start, 42) };
-  }
-  if (view === "schedule") {
-    const start = startOfDay(selected);
-    return { start, end: addDays(start, 7 * scheduleWeeks) };
-  }
-  const days = visibleDays(view, selected);
-  const start = startOfWeek(days[0]);
-  const last = days[days.length - 1];
-  return { start, end: addDays(startOfWeek(last), 7) };
+/** Неделя дня: события грузятся целыми неделями, чтобы точки на ленте не моргали. */
+export function weekRange(day: Date): DateRange {
+  const start = startOfWeek(day);
+  return { start, end: addDays(start, 7) };
+}
+
+/** Сетка выпадающего месяца: 6 недель от понедельника недели 1-го числа. */
+export function monthRange(day: Date): DateRange {
+  const start = startOfWeek(startOfMonth(day));
+  return { start, end: addDays(start, 42) };
 }
 
 export function rangeCovers(outer: DateRange, inner: DateRange): boolean {
   return outer.start.getTime() <= inner.start.getTime() && outer.end.getTime() >= inner.end.getTime();
-}
-
-// ── раскладка ─────────────────────────────────────────────────────────
-
-export interface PositionedEvent {
-  ev: CalendarEvent;
-  top: number;
-  height: number;
-  col: number;
-  cols: number;
-  startMin: number;
-  endMin: number;
-}
-
-/**
- * Раскладка событий одного дня по колонкам (как в Google Calendar):
- * пересекающиеся события делят ширину, остальные занимают всю колонку.
- * События, выходящие за сутки, обрезаются по границам дня.
- */
-export function layoutDayEvents(events: CalendarEvent[], day: Date, hourH: number = HOUR_H): PositionedEvent[] {
-  const dayStart = startOfDay(day).getTime();
-  const dayEnd = dayStart + DAY_MS;
-  const items = events
-    .filter((e) => e.start_time && e.end_time)
-    .map((e) => {
-      const s = Math.max(dayStart, eventStart(e).getTime());
-      const en = Math.min(dayEnd, eventEnd(e).getTime());
-      const startMin = Math.floor((s - dayStart) / 60000);
-      const endMin = Math.max(startMin + 20, Math.ceil((en - dayStart) / 60000));
-      return { ev: e, startMin, endMin: Math.min(1440, endMin) };
-    })
-    .filter((it) => it.endMin > it.startMin)
-    .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
-
-  const out: PositionedEvent[] = [];
-  let cluster: typeof items = [];
-  let clusterEnd = -1;
-
-  const flush = () => {
-    if (!cluster.length) return;
-    // Жадное распределение по колонкам внутри кластера пересечений.
-    const colEnds: number[] = [];
-    const placed = cluster.map((it) => {
-      let col = colEnds.findIndex((end) => end <= it.startMin);
-      if (col === -1) {
-        col = colEnds.length;
-        colEnds.push(it.endMin);
-      } else {
-        colEnds[col] = it.endMin;
-      }
-      return { ...it, col };
-    });
-    const cols = colEnds.length;
-    for (const p of placed) {
-      out.push({
-        ev: p.ev,
-        top: (p.startMin / 60) * hourH,
-        height: Math.max(22, ((p.endMin - p.startMin) / 60) * hourH - 2),
-        col: p.col,
-        cols,
-        startMin: p.startMin,
-        endMin: p.endMin,
-      });
-    }
-    cluster = [];
-    clusterEnd = -1;
-  };
-
-  for (const it of items) {
-    if (cluster.length && it.startMin >= clusterEnd) flush();
-    cluster.push(it);
-    clusterEnd = Math.max(clusterEnd, it.endMin);
-  }
-  flush();
-  return out;
 }
 
 // ── цвета / фильтры ──────────────────────────────────────────────────
@@ -266,40 +134,10 @@ export function eventTitle(ev: CalendarEvent): string {
   return ev.title || ev.customer_label || "Appointment";
 }
 
-export function isCancelled(ev: CalendarEvent): boolean {
-  return ev.kind === "appointment" && ev.status === "cancelled";
-}
-
 export function isMine(ev: CalendarEvent, userId: string): boolean {
   if (!userId) return false;
   if (ev.mechanic_id === userId) return true;
   return (ev.mechanic_ids || []).includes(userId);
-}
-
-/** Событие попадает на день (с учётом событий через полночь). */
-export function eventOnDay(ev: CalendarEvent, day: Date): boolean {
-  if (!ev.start_time) return false;
-  const ds = startOfDay(day).getTime();
-  const de = ds + DAY_MS;
-  const s = eventStart(ev).getTime();
-  const e = ev.end_time ? eventEnd(ev).getTime() : s;
-  return s < de && Math.max(e, s + 1) > ds;
-}
-
-/** Группировка по дням: ключ дня → события, отсортированные по старту. */
-export function groupByDay(events: CalendarEvent[]): Map<string, CalendarEvent[]> {
-  const map = new Map<string, CalendarEvent[]>();
-  for (const ev of events) {
-    if (!ev.start_time) continue;
-    const k = dayKey(eventStart(ev));
-    const arr = map.get(k);
-    if (arr) arr.push(ev);
-    else map.set(k, [ev]);
-  }
-  for (const arr of map.values()) {
-    arr.sort((a, b) => a.start_time.localeCompare(b.start_time));
-  }
-  return map;
 }
 
 /** Читаемый контрастный текст поверх цвета статуса. */
@@ -314,25 +152,17 @@ export function textOn(hex: string): string {
   return lum > 0.72 ? "#1a2e22" : "#fff";
 }
 
-// ── механики: цвета, инициалы, дорожки ──────────────────────────────
+// ── механики: цвета, инициалы ───────────────────────────────────────
 
 /** Палитра механиков — та же, что на веб-календаре (цвет = позиция в списке). */
 export const MECHANIC_COLORS = [
   "#d81b60", "#f4511e", "#8d6e63", "#00acc1", "#c0ca33", "#6d4c41",
   "#ad1457", "#ff8f00", "#607d8b", "#9e9d24", "#e91e63", "#546e7a",
 ];
-export const UNASSIGNED_KEY = "unassigned";
 
 export interface Mechanic {
   id: string;
   name: string;
-}
-
-/** Дорожка внутри дня: механик магазина или «Unassigned». */
-export interface Lane {
-  key: string;
-  name: string;
-  color: string;
 }
 
 export function mechanicColor(id: string, mechanics: Mechanic[]): string {
@@ -361,25 +191,26 @@ export function eventMechanics(ev: CalendarEvent): Mechanic[] {
   return [];
 }
 
+// ── доска по статусам ────────────────────────────────────────────────
+
+export type BoardColumn = "scheduled" | "in_progress" | "completed";
+export const BOARD_COLUMNS: BoardColumn[] = ["scheduled", "in_progress", "completed"];
+
 /**
- * Ключи дорожек события: его механики из списка магазина; без механика
- * (или с деактивированным) — «Unassigned». Как на вебе.
+ * Колонка записи — правило веб-доски «By status» (boardColumnOf в
+ * calendar.js): In progress и Completed — свои колонки, все остальные живые
+ * статусы (Scheduled, Confirmed, свои статусы магазина) ещё впереди и ждут в
+ * первой; отменённой записи на доске нет (null).
  */
-export function eventLaneKeys(ev: CalendarEvent, mechanics: Mechanic[]): string[] {
-  const known = new Set(mechanics.map((m) => String(m.id)));
-  const keys: string[] = [];
-  for (const m of eventMechanics(ev)) {
-    const id = String(m.id);
-    if (known.has(id) && !keys.includes(id)) keys.push(id);
-  }
-  return keys.length ? keys : [UNASSIGNED_KEY];
+export function boardColumnOf(ev: CalendarEvent): BoardColumn | null {
+  if (ev.status === "cancelled") return null;
+  return ev.status === "in_progress" || ev.status === "completed" ? ev.status : "scheduled";
 }
 
-/** Все механики магазина + «Unassigned», если среди событий есть блок без механика. */
-export function buildLanes(mechanics: Mechanic[], events: CalendarEvent[], unassignedColor: string): Lane[] {
-  const lanes: Lane[] = mechanics.map((m) => ({ key: String(m.id), name: m.name, color: mechanicColor(m.id, mechanics) }));
-  if (events.some((e) => eventLaneKeys(e, mechanics).includes(UNASSIGNED_KEY))) {
-    lanes.push({ key: UNASSIGNED_KEY, name: "Unassigned", color: unassignedColor });
-  }
-  return lanes;
+export function byStart(a: CalendarEvent, b: CalendarEvent): number {
+  return (
+    a.start_time.localeCompare(b.start_time) ||
+    a.end_time.localeCompare(b.end_time) ||
+    a.id.localeCompare(b.id)
+  );
 }

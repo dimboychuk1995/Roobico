@@ -61,10 +61,11 @@ from app.blueprints.parts.services.costing import (
     reverse_weighted_average_cost,
     weighted_average_cost,
 )
-from app.blueprints.parts.services import list_export
+from app.blueprints.parts.services import list_export, order_lines
 from app.blueprints.parts.services.email_orders import (
     confirm_email_order,
     count_unconfirmed as count_unconfirmed_email_orders,
+    match_part,
     reject_email_order,
     serialize_source as serialize_email_order_source,
     serialize_unmatched as serialize_email_order_unmatched,
@@ -1894,18 +1895,23 @@ def _parse_misc_charges_json(raw):
 def parts_api_create():
     """AJAX-создание парта (модалка парт-ордера «Create & Add»). Как и форма,
     обёрнуто в заявку на номер — см. parts_create."""
+    data = request.get_json(silent=True)
+    return _parts_api_create_claimed(data if isinstance(data, dict) else {})
+
+
+def _parts_api_create_claimed(data: dict):
+    """Создание парта из JSON под заявкой на номер (двойной клик → один парт)."""
     parts_coll, _vendors, _cats, _locs, _orders, shop, _master = _parts_collections()
-    data = request.get_json(silent=True) or {}
-    part_number = str((data.get("part_number") if isinstance(data, dict) else "") or "").strip()
+    part_number = str(data.get("part_number") or "").strip()
     if parts_coll is None or shop is None or not part_number:
-        return _parts_api_create()  # сам ответит 400 с причиной
+        return _parts_api_create(data)  # сам ответит 400 с причиной
     with creation_claim(parts_coll.database, shop["_id"], "part", part_number) as owned:
         if not owned:
             return jsonify({"ok": False, "error": being_created_message("Part", part_number)}), 409
-        return _parts_api_create()
+        return _parts_api_create(data)
 
 
-def _parts_api_create():
+def _parts_api_create(data: dict):
     """
     AJAX create part.
     Accepts JSON with part fields.
@@ -1919,7 +1925,6 @@ def _parts_api_create():
     if not tenant_oid:
         return jsonify({"ok": False, "error": "Tenant session missing."}), 401
 
-    data = request.get_json(silent=True) or {}
     part_number = str(data.get("part_number") or "").strip()
     if not part_number:
         return jsonify({"ok": False, "error": "Part number is required."}), 400
@@ -2592,12 +2597,17 @@ def parts_api_orders_get(order_id: str):
         paid_amount = _sum_active_order_payments(payments_coll, oid)
         payment_summary = _build_parts_order_payment_summary(order, paid_amount)
 
+    vendor = (
+        vendors_coll.find_one({"_id": order["vendor_id"]}, {"name": 1, "company_name": 1})
+        if order.get("vendor_id") and vendors_coll is not None else None
+    )
     return jsonify({
         "ok": True,
         "order": {
             "id": str(order.get("_id")),
             "order_number": order.get("order_number"),
             "vendor_id": str(order.get("vendor_id")) if order.get("vendor_id") else "",
+            "vendor_name": _name_from_doc(vendor or {}),
             "status": order.get("status") or "ordered",
             "vendor_bill": str(order.get("vendor_bill") or "").strip(),
             "is_return": bool(order.get("is_return")),
@@ -2632,6 +2642,8 @@ def parts_api_orders_update(order_id: str):
     """
     AJAX update order.
     Accepts JSON: { "vendor_id": "<oid str>", "items": [...] }
+    У неподтверждённого заказа из почты ещё и "unmatched_items": строки письма,
+    которые остались нерешёнными (без ключа — не меняются).
     Returns JSON: { "ok": true }
     """
     parts_coll, vendors_coll, cats_coll, locs_coll, orders_coll, shop, master = _parts_collections()
@@ -2720,6 +2732,12 @@ def parts_api_orders_update(order_id: str):
     user_oid = _oid(session.get(SESSION_USER_ID))
     order_date = shop_local_date_to_utc(data.get("order_date"), default_today=True)
 
+    # Строки письма, которые в диалоге уже стали партами или supply, из заказа
+    # уходят: иначе при следующем открытии их добавили бы второй раз.
+    email_lines = {}
+    if order.get("needs_confirmation") and "unmatched_items" in data:
+        email_lines["unmatched_items"] = order_lines.clean_unmatched(data.get("unmatched_items"))
+
     # Update order
     orders_coll.update_one(
         {"_id": oid},
@@ -2728,6 +2746,7 @@ def parts_api_orders_update(order_id: str):
                 "vendor_id": vendor_oid,
                 "items": items,
                 "non_inventory_amounts": non_inventory_amounts,
+                **email_lines,
                 "order_date": order_date,
                 "updated_at": now,
                 "updated_by": user_oid,
@@ -3884,6 +3903,86 @@ def _load_email_order(order_id: str):
     if not order:
         return None, None, None, (jsonify({"ok": False, "error": "Order not found."}), 404)
     return order, shop, orders_coll, None
+
+
+def _order_line_refused(exc: order_lines.LineError):
+    """409 order_changed — список строк у клиента устарел, ему надо перечитать заказ."""
+    error = "order_changed" if exc.status == 409 else exc.message
+    return jsonify({"ok": False, "error": error, "message": exc.message}), exc.status
+
+
+def _order_line_saved(orders_coll, order: dict, saved: dict, change: dict, **extra):
+    """Общий хвост операций над строкой: статус оплаты (итог мог измениться) и журнал."""
+    _sync_parts_order_payment_state(
+        orders_coll, orders_coll.database.parts_order_payments, saved,
+        _oid(session.get(SESSION_USER_ID)), utcnow(),
+    )
+    audit_log.log_event("update", "parts_order", order["_id"], label=audit_log.parts_order_label(order),
+                        changes=[change])
+    return jsonify({"ok": True, **extra})
+
+
+@parts_bp.post("/api/orders/<order_id>/lines/to-supply")
+@login_required
+@permission_required("parts_orders.edit")
+def parts_api_order_line_to_supply(order_id: str):
+    """Одна строка заказа → расходник (shop supply). Body — order_lines.move_to_supply."""
+    order, _shop, orders_coll, err = _load_email_order(order_id)
+    if err:
+        return err
+    data = request.get_json(silent=True)
+    try:
+        saved, supply = order_lines.move_to_supply(
+            orders_coll.database, order, data if isinstance(data, dict) else {},
+            user_id=_oid(session.get(SESSION_USER_ID)),
+        )
+    except order_lines.LineError as exc:
+        return _order_line_refused(exc)
+    return _order_line_saved(orders_coll, order, saved, audit_log.change(
+        "non_inventory_amounts", None, f"{supply['description']} (${supply['amount']:.2f})", "shop supply"))
+
+
+@parts_bp.post("/api/orders/<order_id>/lines/add-part")
+@login_required
+@permission_required("parts_orders.edit")
+def parts_api_order_line_add_part(order_id: str):
+    """Строка письма, которой нет в каталоге → парт + строка заказа, одним запросом.
+
+    Body: {index, part_number, description — строка письма; quantity, price,
+    include_core; part: {...поля /parts/api/create}}. Если парт с таким номером
+    уже есть (его создали раньше или номер поправили), берётся он, без дубля."""
+    order, shop, orders_coll, err = _load_email_order(order_id)
+    if err:
+        return err
+    body = request.get_json(silent=True)
+    data = body if isinstance(body, dict) else {}
+    fields = data.get("part") if isinstance(data.get("part"), dict) else {}
+    parts_coll = orders_coll.database.parts
+    try:
+        # Проверяем заказ и числа до создания парта, чтобы отказ не оставил лишний парт.
+        order_lines.ensure_editable(order)
+        order_lines.parse_quantity_price(data)
+        part = match_part(parts_coll, shop["_id"], fields.get("part_number"))
+        created = part is None
+        if created:
+            if not has_permission("parts.create"):
+                return jsonify({"ok": False, "error": "You don't have permission to create parts."}), 403
+            result = _parts_api_create_claimed(fields)
+            response = result[0] if isinstance(result, tuple) else result
+            payload = response.get_json()
+            if not payload.get("ok"):
+                return result
+            part = parts_coll.find_one({"_id": ObjectId(payload["part_id"]), "shop_id": shop["_id"]})
+        saved, item = order_lines.add_part_to_order(
+            orders_coll.database, order, data, part, user_id=_oid(session.get(SESSION_USER_ID)),
+        )
+    except order_lines.LineError as exc:
+        return _order_line_refused(exc)
+    return _order_line_saved(
+        orders_coll, order, saved,
+        audit_log.change("items", None, f"{item['part_number']} × {item['quantity']}", "items"),
+        part_id=str(part["_id"]), part_created=created,
+    )
 
 
 @parts_bp.post("/api/orders/<order_id>/confirm")

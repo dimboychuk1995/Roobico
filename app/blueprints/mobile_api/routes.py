@@ -7,6 +7,7 @@ Mobile API — тонкие JSON-эндпоинты для мобильного 
 """
 from __future__ import annotations
 
+import re
 from functools import wraps
 
 from flask import jsonify, request, session
@@ -442,10 +443,18 @@ def mobile_parts_orders():
     if shop_db is None:
         return jsonify({"ok": False, "error": "shop_db_missing"}), 200
 
+    from app.blueprints.parts.services.email_orders import count_unconfirmed
+
     q = (request.args.get("q") or "").strip()
     page, per_page = get_pagination_params(request.args, default_per_page=20, max_per_page=100)
 
     query = {"shop_id": shop["_id"], "is_active": {"$ne": False}}
+    # confirmed / not_confirmed; без параметра (старые сборки) — все заказы.
+    state = (request.args.get("state") or "").strip().lower()
+    if state == "confirmed":
+        query["needs_confirmation"] = {"$ne": True}
+    elif state == "not_confirmed":
+        query["needs_confirmation"] = True
     search_filter = build_regex_search_filter(
         q,
         text_fields=["vendor_bill", "status", "payment_status"],
@@ -453,7 +462,11 @@ def mobile_parts_orders():
         object_id_fields=["_id", "vendor_id"],
     )
     if search_filter:
-        query = {"$and": [query, search_filter]}
+        vendor_ids_by_name = [
+            v["_id"] for v in shop_db.vendors.find(
+                {"shop_id": shop["_id"], "name": {"$regex": re.escape(q), "$options": "i"}}, {"_id": 1})
+        ]
+        query = {"$and": [query, {"$or": [search_filter, {"vendor_id": {"$in": vendor_ids_by_name}}]}]}
 
     rows, pagination = paginate_find(
         shop_db.parts_orders,
@@ -489,6 +502,9 @@ def mobile_parts_orders():
             "vendor": vendors_map.get(r.get("vendor_id")) or "-",
             "vendor_bill": str(r.get("vendor_bill") or ""),
             "items_count": len(r.get("items") or []),
+            "needs_confirmation": bool(r.get("needs_confirmation")),
+            # Строки письма, которых нет в каталоге партов (их ещё надо разобрать).
+            "unmatched_count": len(r.get("unmatched_items") or []),
             "status": str(r.get("status") or "ordered"),
             "total_amount": summary["total_amount"],
             "paid_amount": summary["paid_amount"],
@@ -499,7 +515,38 @@ def mobile_parts_orders():
             "return_for_order_number": r.get("return_for_order_number"),
         })
 
-    return jsonify({"ok": True, "items": items, "pagination": _pagination_payload(pagination)}), 200
+    return jsonify({
+        "ok": True,
+        "items": items,
+        "pagination": _pagination_payload(pagination),
+        "counts": {"not_confirmed": count_unconfirmed(shop_db.parts_orders, shop["_id"])},
+    }), 200
+
+
+@mobile_api_bp.get("/api/mobile/parts_order_lines")
+@api_login_required
+@permission_required("parts_orders.view")
+def mobile_parts_order_lines():
+    """Все строки всех парт-ордеров подряд: парты, несматченные строки писем, supply."""
+    from app.blueprints.parts.services.email_orders import count_unconfirmed
+    from app.blueprints.parts.services.order_lines import list_lines
+    from app.blueprints.work_orders.services.common import format_dt_label
+
+    shop_db, shop = get_shop_db()
+    if shop_db is None:
+        return jsonify({"ok": False, "error": "shop_db_missing"}), 200
+
+    page, per_page = get_pagination_params(request.args, default_per_page=30, max_per_page=100)
+    lines, pagination = list_lines(
+        shop_db, shop["_id"], q=(request.args.get("q") or "").strip(), page=page, per_page=per_page)
+    for line in lines:
+        line["date"] = format_dt_label(line["date"])
+    return jsonify({
+        "ok": True,
+        "items": lines,
+        "pagination": _pagination_payload(pagination),
+        "counts": {"not_confirmed": count_unconfirmed(shop_db.parts_orders, shop["_id"])},
+    }), 200
 
 
 @mobile_api_bp.get("/api/mobile/labor_rates")

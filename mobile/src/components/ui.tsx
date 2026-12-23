@@ -5,7 +5,7 @@
 import React from "react";
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 
-import { useTheme } from "@/lib/theme";
+import { palette, useTheme } from "@/lib/theme";
 
 export function RowCard({
   children,
@@ -36,12 +36,14 @@ export function Badge({
   tone: "success" | "warning" | "muted" | "danger" | "info";
 }) {
   const theme = useTheme();
+  // Тёмный текст бейджа на тёмной карточке не читается — в тёмной теме светлее.
+  const dark = theme === palette.dark;
   const tones = {
-    success: { bg: "rgba(34,197,94,0.16)", fg: theme.primaryDeep },
-    warning: { bg: "rgba(245,158,11,0.18)", fg: "#b45309" },
+    success: { bg: "rgba(34,197,94,0.16)", fg: dark ? "#4ade80" : theme.primaryDeep },
+    warning: { bg: "rgba(245,158,11,0.18)", fg: dark ? "#fbbf24" : "#b45309" },
     muted: { bg: "rgba(148,163,184,0.18)", fg: theme.muted },
-    danger: { bg: "rgba(239,68,68,0.16)", fg: theme.danger },
-    info: { bg: "rgba(56,189,248,0.18)", fg: "#0e7490" },
+    danger: { bg: "rgba(239,68,68,0.16)", fg: dark ? "#f87171" : theme.danger },
+    info: { bg: "rgba(56,189,248,0.18)", fg: dark ? "#67e8f9" : "#0e7490" },
   } as const;
   const t = tones[tone];
   return (

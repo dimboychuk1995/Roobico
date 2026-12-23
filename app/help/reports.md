@@ -651,8 +651,8 @@ allows it; the dialog has no Create Work Order button for them and the
 work-order state shows Paid as Completed.
 
 **On the phone.** The mobile app's Calendar tab shows the same
-appointments (Schedule / Day / 3 Day / Week / Month, mechanic lanes,
-"Only mine"), and anything created or moved there appears on the web
+appointments, one day at a time, by status (Scheduled / In Progress /
+Completed, with "Only mine"), and anything created or moved there appears on the web
 within a few seconds — see Mechanic app → Calendar on the phone. (The
 phone itself reloads when you return to the tab or pull down.)
 

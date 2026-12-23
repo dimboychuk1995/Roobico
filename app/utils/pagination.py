@@ -54,19 +54,14 @@ def get_pagination_params(
     return page, per_page
 
 
-def paginate_find(collection, query: dict, sort: list[tuple[str, int]], page: int, per_page: int, projection: dict | None = None):
-    total = collection.count_documents(query)
+def build_pagination(total: int, page: int, per_page: int) -> dict:
+    """Блок pagination для ``total`` строк; страница за концом списка → последняя."""
     pages = max(1, math.ceil(total / per_page)) if total else 1
 
     if page > pages:
         page = pages
 
-    skip = (page - 1) * per_page
-
-    cursor = collection.find(query, projection).sort(sort).skip(skip).limit(per_page)
-    items = list(cursor)
-
-    meta = {
+    return {
         "page": page,
         "per_page": per_page,
         "total": total,
@@ -76,5 +71,13 @@ def paginate_find(collection, query: dict, sort: list[tuple[str, int]], page: in
         "prev_page": page - 1 if page > 1 else 1,
         "next_page": page + 1 if page < pages else pages,
     }
+
+
+def paginate_find(collection, query: dict, sort: list[tuple[str, int]], page: int, per_page: int, projection: dict | None = None):
+    meta = build_pagination(collection.count_documents(query), page, per_page)
+    skip = (meta["page"] - 1) * per_page
+
+    cursor = collection.find(query, projection).sort(sort).skip(skip).limit(per_page)
+    items = list(cursor)
 
     return items, meta

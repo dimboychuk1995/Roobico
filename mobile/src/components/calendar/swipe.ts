@@ -2,7 +2,7 @@
  * Горизонтальный свайп «вперёд/назад» поверх вертикального ScrollView:
  * перехватываем жест в capture-фазе только когда движение явно
  * горизонтальное и палец один, вертикальная прокрутка остаётся за
- * ScrollView, двухпальцевый щипок (масштаб) — за GestureDetector.
+ * ScrollView.
  */
 import { useMemo, useRef } from "react";
 import { PanResponder } from "react-native";
@@ -10,7 +10,7 @@ import { PanResponder } from "react-native";
 export function useSwipe(onSwipe: (dir: 1 | -1) => void) {
   const cb = useRef(onSwipe);
   cb.current = onSwipe;
-  // Если в ходе жеста появился второй палец — это щипок, а не свайп.
+  // Если в ходе жеста появился второй палец — это уже не свайп.
   const multiTouch = useRef(false);
   return useMemo(
     () =>

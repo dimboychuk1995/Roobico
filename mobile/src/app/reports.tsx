@@ -50,6 +50,18 @@ function formatCell(value: unknown): string {
   return String(value);
 }
 
+/** Длинная фраза (например, предупреждение о payroll) — заметка на всю ширину, а не плитка. */
+const NOTE_LENGTH = 40;
+
+/** Ширина колонки по самому длинному значению; дальше максимума текст переносится. */
+function columnWidth(key: string, rows: Record<string, unknown>[]): number {
+  const longest = Math.max(
+    prettifyKey(key).length * 1.15, // шапка — заглавными, они шире
+    ...rows.map((row) => formatCell(row[key]).length)
+  );
+  return Math.min(230, Math.max(70, Math.round(longest * 7.5) + 16));
+}
+
 export default function ReportsScreen() {
   const theme = useTheme();
   const toast = useToast();
@@ -85,15 +97,25 @@ export default function ReportsScreen() {
 
   const rows = report?.report_data.rows || [];
   const summary = report?.report_data.summary || {};
+  // customer_filter_active — служебный признак веб-фильтра, в приложении его нет.
   const summaryEntries = Object.entries(summary).filter(
-    ([, v]) => typeof v !== "object" || v === null
+    ([k, v]) => (typeof v !== "object" || v === null) && k !== "customer_filter_active" && v !== ""
   );
+  const isNote = (v: unknown) => typeof v === "string" && v.length > NOTE_LENGTH;
+  const notes = summaryEntries.filter(([, v]) => isNote(v));
+  const tiles = summaryEntries.filter(([, v]) => !isNote(v));
   // Служебные поля строк general_revenue (пояснения/типы для web и PDF) —
   // не колонки таблицы.
   const metaKeys = new Set(["id", "desc", "kind", "row_type", "indent", "emphasis", "is_hours"]);
-  const columns = rows.length
+  // Сервер отдаёт ключи по алфавиту: названия (клиент, вендор, статья) — вперёд, числа — после.
+  const isText = (k: string) => rows.some((row) => typeof row[k] === "string" && row[k] !== "");
+  const keys = rows.length
     ? Object.keys(rows[0]).filter((k) => !k.endsWith("_id") && !metaKeys.has(k))
     : [];
+  const columns = [...keys.filter(isText), ...keys.filter((k) => !isText(k))].map((key) => ({
+    key,
+    style: { width: columnWidth(key, rows), textAlign: isText(key) ? "left" : "right" } as const,
+  }));
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -124,7 +146,7 @@ export default function ReportsScreen() {
       </ScrollView>
 
       {/* Период */}
-      <View style={[styles.chipRow, { paddingTop: 0 }]}>
+      <View style={[styles.chipRow, styles.presetRow]}>
         {PRESETS.map((p) => {
           const active = p.key === preset;
           return (
@@ -175,9 +197,18 @@ export default function ReportsScreen() {
                 {report.report_data.title || "Report"}
               </Text>
 
-              {summaryEntries.length ? (
+              {notes.map(([k, v]) => (
+                <View
+                  key={k}
+                  style={[styles.note, { backgroundColor: theme.surface, borderColor: theme.warning }]}
+                >
+                  <Text style={{ color: theme.text, fontSize: 13 }}>{String(v)}</Text>
+                </View>
+              ))}
+
+              {tiles.length ? (
                 <View style={styles.summaryGrid}>
-                  {summaryEntries.map(([k, v]) => (
+                  {tiles.map(([k, v]) => (
                     <View
                       key={k}
                       style={[styles.summaryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
@@ -206,11 +237,11 @@ export default function ReportsScreen() {
                     <View style={[styles.tr, { borderBottomColor: theme.border }]}>
                       {columns.map((c) => (
                         <Text
-                          key={c}
-                          style={[styles.th, { color: theme.muted }]}
+                          key={c.key}
+                          style={[styles.th, c.style, { color: theme.muted }]}
                           numberOfLines={1}
                         >
-                          {prettifyKey(c)}
+                          {prettifyKey(c.key)}
                         </Text>
                       ))}
                     </View>
@@ -227,17 +258,18 @@ export default function ReportsScreen() {
                       >
                         {columns.map((c) => (
                           <Text
-                            key={c}
+                            key={c.key}
                             style={[
                               styles.td,
+                              c.style,
                               { color: theme.text },
                               row.row_type === "section" && { fontWeight: "700" },
                             ]}
-                            numberOfLines={1}
+                            numberOfLines={2}
                           >
-                            {row.row_type === "section" && c !== "category"
+                            {row.row_type === "section" && c.key !== "category"
                               ? ""
-                              : formatCell(row[c])}
+                              : formatCell(row[c.key])}
                           </Text>
                         ))}
                       </View>
@@ -258,15 +290,16 @@ export default function ReportsScreen() {
 }
 
 const styles = StyleSheet.create({
-  chipScroller: { flexGrow: 0 },
+  // flexShrink: 0 — иначе лента сжимается под длинным отчётом и чипы налезают на период.
+  chipScroller: { flexGrow: 0, flexShrink: 0 },
   chipRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     alignItems: "center",
   },
+  presetRow: { flexWrap: "wrap", paddingTop: 0 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 6 },
   chipSm: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   title: { fontSize: 17, fontWeight: "800", marginBottom: 8 },
@@ -278,7 +311,8 @@ const styles = StyleSheet.create({
     flexBasis: "31%",
     flexGrow: 1,
   },
+  note: { borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12 },
   tr: { flexDirection: "row", borderBottomWidth: 1, paddingVertical: 8 },
-  th: { width: 120, fontSize: 11, fontWeight: "800", paddingHorizontal: 6, textTransform: "uppercase" },
-  td: { width: 120, fontSize: 13, paddingHorizontal: 6 },
+  th: { fontSize: 11, fontWeight: "800", paddingHorizontal: 6, textTransform: "uppercase" },
+  td: { fontSize: 13, paddingHorizontal: 6 },
 });

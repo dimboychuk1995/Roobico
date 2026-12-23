@@ -67,9 +67,9 @@ for (const [base, dev] of Object.entries(DEVICES)) {
   await page.getByText("All time", { exact: true }).click().catch(() => {});
   await shoot(page, `raw/${name}/05-reports.png`, 3000);
 
-  // 06 Calendar — Day view на дне с данными тестового тенанта (WO-блоки +
-  // записи; см. seed в README). ?date/?view поддерживает сам экран.
-  await page.goto(`${BASE}/calendar?view=day&date=2026-08-04`, { waitUntil: "networkidle" });
+  // 06 Calendar — доска по статусам на дне с данными тестового тенанта
+  // (см. seed в README). ?date поддерживает сам экран.
+  await page.goto(`${BASE}/calendar?date=2026-08-04`, { waitUntil: "networkidle" });
   await shoot(page, `raw/${name}/06-calendar.png`, 3500);
 
   await browser.close();

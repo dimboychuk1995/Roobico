@@ -4,9 +4,6 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,22 +13,67 @@ import {
   View,
 } from "react-native";
 
+import { LineAction, OrderLineCard, OrderLineDialogs } from "@/components/parts-order-lines";
+import { ModalButtons, SimpleModal } from "@/components/simple-modal";
 import { Badge, KV, RowCard } from "@/components/ui";
 import { useToast } from "@/context/toast";
 import {
   ApiError,
   PartsOrderDetail,
+  PartsOrderLine,
   ReturnContextItem,
+  confirmPartsOrder,
   createOrderReturn,
   fetchPartsOrder,
   fetchReturnContext,
   money,
   payPartsOrder,
   receivePartsOrder,
+  rejectPartsOrder,
   unreceivePartsOrder,
 } from "@/lib/api";
 import { useHasPermission } from "@/context/auth";
 import { useTheme } from "@/lib/theme";
+
+const CHARGE_LABELS: Record<string, string> = {
+  shop_supply: "Shop supply",
+  tools: "Tools",
+  utilities: "Utilities",
+  payment_to_another_service: "Payment to another service",
+};
+
+/** Строки заказа в общем виде карточки: сперва то, чего нет в каталоге, потом парты. */
+function orderLines(order: PartsOrderDetail): PartsOrderLine[] {
+  const common = {
+    order_id: order.id,
+    order_number: order.order_number ?? null,
+    vendor: order.vendor_name,
+    vendor_bill: order.vendor_bill,
+    status: order.status,
+    needs_confirmation: order.needs_confirmation,
+    date: order.order_date,
+    editable: order.status !== "received" && !order.is_return,
+  };
+  return [
+    ...order.unmatched_items.map((it) => ({
+      ...common,
+      ...it,
+      id: `unmatched:${it.index}`,
+      source: "unmatched" as const,
+      part_id: "",
+      core_charge: 0,
+      total: it.quantity * it.price,
+    })),
+    ...order.items.map((it, index) => ({
+      ...common,
+      ...it,
+      id: `item:${index}`,
+      source: "item" as const,
+      index,
+      total: it.quantity * (it.price + it.core_charge),
+    })),
+  ];
+}
 
 export default function PartsOrderDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -40,6 +82,7 @@ export default function PartsOrderDetailsScreen() {
   const router = useRouter();
   const canReceive = useHasPermission("parts_orders.receive");
   const canPayOrder = useHasPermission("parts_orders.manage_payments");
+  const canEdit = useHasPermission("parts_orders.edit");
 
   const [order, setOrder] = useState<PartsOrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +92,8 @@ export default function PartsOrderDetailsScreen() {
   const [payOpen, setPayOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
+  const [decision, setDecision] = useState<"confirm" | "reject" | null>(null);
+  const [lineAction, setLineAction] = useState<LineAction | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -114,8 +159,14 @@ export default function PartsOrderDetailsScreen() {
   const summary = order.payment_summary;
   const received = order.status === "received";
   const isReturn = !!order.is_return;
-  const canReturn = canReceive && !isReturn && (received || summary.payment_status === "paid");
-  const itemsTotal = order.items.reduce((s, i) => s + i.quantity * i.price, 0);
+  const unconfirmed = order.needs_confirmation;
+  const canReturn =
+    canReceive && !isReturn && !unconfirmed && (received || summary.payment_status === "paid");
+  const lines = orderLines(order);
+  const newLines = lines.filter((l) => l.source === "unmatched");
+  const partLines = lines.filter((l) => l.source === "item");
+  const sumOf = (rows: { total: number }[]) => rows.reduce((s, l) => s + l.total, 0);
+  const chargesTotal = order.non_inventory_amounts.reduce((s, x) => s + x.amount, 0);
 
   return (
     <ScrollView
@@ -137,16 +188,19 @@ export default function PartsOrderDetailsScreen() {
       <RowCard>
         <View style={styles.headerRow}>
           <Text style={[styles.title, { color: theme.text }]}>
-            {isReturn ? `Return #${order.order_number ?? ""}` : "Order"}
+            {isReturn ? "Return" : "Order"} #{order.order_number ?? "—"}
           </Text>
           {isReturn ? (
             <Badge label="Return" tone="danger" />
+          ) : unconfirmed ? (
+            <Badge label="Not confirmed" tone="danger" />
           ) : received ? (
             <Badge label="Received" tone="success" />
           ) : (
             <Badge label={order.status || "ordered"} tone="warning" />
           )}
         </View>
+        <KV label="Vendor" value={order.vendor_name} />
         {isReturn ? (
           <>
             <KV label="For order" value={`#${order.return_for_order_number ?? "—"}`} />
@@ -158,27 +212,39 @@ export default function PartsOrderDetailsScreen() {
             <KV label="Vendor bill" value={order.vendor_bill} />
             <KV label="Order date" value={order.order_date} />
             {order.received_at ? <KV label="Received at" value={order.received_at.slice(0, 10)} /> : null}
-            <KV label="Payment" value={summary.payment_status} />
+            {unconfirmed ? null : <KV label="Payment" value={summary.payment_status} />}
           </>
         )}
       </RowCard>
 
-      <Text style={[styles.sectionTitle, { color: theme.muted }]}>ITEMS ({order.items.length})</Text>
-      {order.items.map((it, idx) => (
-        <RowCard key={idx}>
-          <View style={styles.headerRow}>
-            <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700", flex: 1 }} numberOfLines={1}>
-              {it.part_number || it.description || "Part"}
+      {unconfirmed && order.source ? (
+        <RowCard>
+          <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700" }}>Created from an email</Text>
+          <KV label="From" value={order.source.from_name || order.source.from_email} />
+          <KV label="Subject" value={order.source.subject} />
+          <KV label="Vendor order / invoice #" value={order.source.vendor_ref} />
+          {order.source.vendor_created ? (
+            <Text style={{ color: theme.warning, fontSize: 12, fontWeight: "600" }}>
+              The vendor was created automatically from this email — check its name.
             </Text>
-            <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700" }}>
-              {money(it.quantity * it.price)}
-            </Text>
-          </View>
-          <Text style={{ color: theme.muted, fontSize: 13 }}>
-            ×{it.quantity} @ {money(it.price)}
-            {it.core_charge > 0 ? ` · core ${money(it.core_charge)}` : ""}
-          </Text>
+          ) : null}
         </RowCard>
+      ) : null}
+
+      {newLines.length > 0 ? (
+        <>
+          <Text style={[styles.sectionTitle, { color: theme.muted }]}>
+            NOT IN THE PARTS CATALOG ({newLines.length})
+          </Text>
+          {newLines.map((line) => (
+            <OrderLineCard key={line.id} line={line} onAction={setLineAction} />
+          ))}
+        </>
+      ) : null}
+
+      <Text style={[styles.sectionTitle, { color: theme.muted }]}>PARTS ({partLines.length})</Text>
+      {partLines.map((line) => (
+        <OrderLineCard key={line.id} line={line} onAction={setLineAction} />
       ))}
 
       {order.non_inventory_amounts.length > 0 ? (
@@ -186,7 +252,13 @@ export default function PartsOrderDetailsScreen() {
           <Text style={[styles.sectionTitle, { color: theme.muted }]}>OTHER CHARGES</Text>
           <RowCard>
             {order.non_inventory_amounts.map((x, i) => (
-              <KV key={i} label={x.description || x.type} value={money(x.amount)} />
+              <View key={i} style={styles.headerRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: theme.text, fontSize: 13 }}>{x.description}</Text>
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>{CHARGE_LABELS[x.type] || x.type}</Text>
+                </View>
+                <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>{money(x.amount)}</Text>
+              </View>
             ))}
           </RowCard>
         </>
@@ -194,24 +266,51 @@ export default function PartsOrderDetailsScreen() {
 
       <Text style={[styles.sectionTitle, { color: theme.muted }]}>TOTALS</Text>
       <RowCard>
-        <KV label="Items" value={money(itemsTotal)} />
+        <KV label="Parts" value={money(sumOf(partLines))} />
+        {chargesTotal > 0 ? <KV label="Other charges" value={money(chargesTotal)} /> : null}
         <KV label="Total" value={money(summary.total_amount)} />
-        <KV label="Paid" value={money(summary.paid_amount)} />
-        <View style={styles.headerRow}>
-          <Text style={{ color: theme.muted, fontSize: 13 }}>Balance</Text>
-          <Text
-            style={{
-              color: summary.remaining_balance > 0 ? theme.warning : theme.primary,
-              fontWeight: "800",
-              fontSize: 15,
-            }}
-          >
-            {money(summary.remaining_balance)}
-          </Text>
-        </View>
+        {newLines.length > 0 ? (
+          <KV label="Not in the total yet (new lines)" value={money(sumOf(newLines))} />
+        ) : null}
+        {unconfirmed ? null : (
+          <>
+            <KV label="Paid" value={money(summary.paid_amount)} />
+            <View style={styles.headerRow}>
+              <Text style={{ color: theme.muted, fontSize: 13 }}>Balance</Text>
+              <Text
+                style={{
+                  color: summary.remaining_balance > 0 ? theme.warning : theme.primary,
+                  fontWeight: "800",
+                  fontSize: 15,
+                }}
+              >
+                {money(summary.remaining_balance)}
+              </Text>
+            </View>
+          </>
+        )}
       </RowCard>
 
-      {isReturn || !canReceive ? null : !received ? (
+      {unconfirmed && canEdit ? (
+        <>
+          <Pressable
+            style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+            onPress={() => setDecision("confirm")}
+          >
+            <Ionicons name="checkmark-circle-outline" size={18} color="#fff" />
+            <Text style={styles.primaryBtnText}>Confirm order</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
+            onPress={() => setDecision("reject")}
+          >
+            <Ionicons name="close-circle-outline" size={16} color={theme.danger} />
+            <Text style={{ color: theme.danger, fontWeight: "600" }}>Reject</Text>
+          </Pressable>
+        </>
+      ) : null}
+
+      {isReturn || unconfirmed || !canReceive ? null : !received ? (
         <Pressable
           style={[styles.primaryBtn, { backgroundColor: theme.primary, opacity: busy ? 0.7 : 1 }]}
           onPress={() => setReceiveOpen(true)}
@@ -231,7 +330,7 @@ export default function PartsOrderDetailsScreen() {
         </Pressable>
       )}
 
-      {!isReturn && canPayOrder && summary.remaining_balance > 0 ? (
+      {!isReturn && !unconfirmed && canPayOrder && summary.remaining_balance > 0 ? (
         <Pressable
           style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
           onPress={() => setPayOpen(true)}
@@ -251,6 +350,29 @@ export default function PartsOrderDetailsScreen() {
           <Text style={{ color: theme.danger, fontWeight: "600" }}>Return to vendor</Text>
         </Pressable>
       ) : null}
+
+      <OrderLineDialogs
+        action={lineAction}
+        onClose={() => setLineAction(null)}
+        onDone={() => {
+          setLineAction(null);
+          load();
+        }}
+      />
+      <DecisionModal
+        decision={decision}
+        orderId={order.id}
+        dropped={newLines.length}
+        onClose={() => setDecision(null)}
+        onConfirmed={() => {
+          setDecision(null);
+          load();
+        }}
+        onRejected={() => {
+          setDecision(null);
+          router.back();
+        }}
+      />
 
       <ReturnModal
         visible={returnOpen}
@@ -283,6 +405,79 @@ export default function PartsOrderDetailsScreen() {
         orderId={order.id}
       />
     </ScrollView>
+  );
+}
+
+/** Подтвердить / отклонить заказ, который AI создал из письма. */
+function DecisionModal({
+  decision,
+  orderId,
+  dropped,
+  onClose,
+  onConfirmed,
+  onRejected,
+}: {
+  decision: "confirm" | "reject" | null;
+  orderId: string;
+  /** Сколько строк письма ещё не разобрано: при подтверждении они отбрасываются. */
+  dropped: number;
+  onClose: () => void;
+  onConfirmed: () => void;
+  onRejected: () => void;
+}) {
+  const theme = useTheme();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const reject = decision === "reject";
+
+  const onSubmit = async () => {
+    setBusy(true);
+    try {
+      if (reject) {
+        await rejectPartsOrder(orderId);
+        toast.show("Order rejected.", "success");
+        onRejected();
+      } else {
+        await confirmPartsOrder(orderId);
+        toast.show("Order confirmed.", "success");
+        onConfirmed();
+      }
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : "Failed.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SimpleModal
+      visible={!!decision}
+      onClose={onClose}
+      title={reject ? "Reject order" : "Confirm order"}
+      footer={
+        <ModalButtons
+          onClose={onClose}
+          onSubmit={onSubmit}
+          busy={busy}
+          submitLabel={reject ? "Reject" : "Confirm"}
+          danger={reject}
+        />
+      }
+    >
+      <Text style={{ color: theme.text, fontSize: 14 }}>
+        {reject
+          ? "The order is removed from the list. The email stays in the inbox history as rejected."
+          : "It becomes a regular parts order: you can receive it and pay it."}
+      </Text>
+      {!reject && dropped > 0 ? (
+        <Text style={{ color: theme.danger, fontSize: 14, fontWeight: "600", marginTop: 10 }}>
+          {dropped === 1
+            ? "1 line is not in the parts catalog and will be dropped."
+            : `${dropped} lines are not in the parts catalog and will be dropped.`}{" "}
+          Create the parts or add the lines to supply first if you need them.
+        </Text>
+      ) : null}
+    </SimpleModal>
   );
 }
 
@@ -352,13 +547,18 @@ function ReturnModal({
   };
 
   return (
-    <SimpleModal visible={visible} onClose={onClose} title="Return to vendor">
+    <SimpleModal
+      visible={visible}
+      onClose={onClose}
+      title="Return to vendor"
+      footer={<ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Create return" />}
+    >
       {loading ? (
         <ActivityIndicator color={theme.primary} style={{ marginVertical: 16 }} />
       ) : items.length === 0 ? (
         <Text style={{ color: theme.muted, fontSize: 13 }}>Nothing left to return on this order.</Text>
       ) : (
-        <ScrollView style={{ maxHeight: 300 }}>
+        <>
           {items.map((it) => (
             <View key={it.part_id} style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 }}>
               <View style={{ flex: 1 }}>
@@ -382,7 +582,7 @@ function ReturnModal({
               />
             </View>
           ))}
-        </ScrollView>
+        </>
       )}
       <Text style={[styles.inputLabel, { color: theme.muted }]}>NOTES (OPTIONAL)</Text>
       <TextInput
@@ -393,7 +593,6 @@ function ReturnModal({
         placeholderTextColor={theme.muted}
         maxLength={500}
       />
-      <ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Create return" />
     </SimpleModal>
   );
 }
@@ -430,7 +629,12 @@ function ReceiveModal({
   };
 
   return (
-    <SimpleModal visible={visible} onClose={onClose} title="Receive order">
+    <SimpleModal
+      visible={visible}
+      onClose={onClose}
+      title="Receive order"
+      footer={<ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Receive" />}
+    >
       <Text style={{ color: theme.muted, fontSize: 13 }}>
         Parts will be added to inventory.
       </Text>
@@ -442,7 +646,6 @@ function ReceiveModal({
         placeholder="INV-1234"
         placeholderTextColor={theme.muted}
       />
-      <ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Receive" />
     </SimpleModal>
   );
 }
@@ -485,7 +688,12 @@ function PayOrderModal({
   };
 
   return (
-    <SimpleModal visible={visible} onClose={onClose} title="Record payment">
+    <SimpleModal
+      visible={visible}
+      onClose={onClose}
+      title="Record payment"
+      footer={<ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Save" />}
+    >
       <Text style={[styles.inputLabel, { color: theme.muted }]}>AMOUNT</Text>
       <TextInput
         style={[styles.input, { backgroundColor: theme.surfaceSoft, borderColor: theme.border, color: theme.text }]}
@@ -503,72 +711,13 @@ function PayOrderModal({
         placeholder="Check #, reference…"
         placeholderTextColor={theme.muted}
       />
-      <ModalButtons onClose={onClose} onSubmit={onSubmit} busy={busy} submitLabel="Save" />
     </SimpleModal>
   );
 }
 
-function SimpleModal({
-  visible,
-  onClose,
-  title,
-  children,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-}) {
-  const theme = useTheme();
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.modalBackdrop}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.modalTitle, { color: theme.text }]}>{title}</Text>
-          {children}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-function ModalButtons({
-  onClose,
-  onSubmit,
-  busy,
-  submitLabel,
-}: {
-  onClose: () => void;
-  onSubmit: () => void;
-  busy: boolean;
-  submitLabel: string;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={styles.modalButtons}>
-      <Pressable style={[styles.modalBtn, { borderColor: theme.border }]} onPress={onClose} disabled={busy}>
-        <Text style={{ color: theme.text, fontWeight: "600" }}>Cancel</Text>
-      </Pressable>
-      <Pressable
-        style={[styles.modalBtn, styles.modalBtnPrimary, { backgroundColor: theme.primary }]}
-        onPress={onSubmit}
-        disabled={busy}
-      >
-        {busy ? (
-          <ActivityIndicator color="#fff" size="small" />
-        ) : (
-          <Text style={{ color: "#fff", fontWeight: "700" }}>{submitLabel}</Text>
-        )}
-      </Pressable>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { padding: 12, paddingBottom: 40 },
+  // На планшете — центрированная колонка, как у списков.
+  container: { padding: 12, paddingBottom: 40, width: "100%", maxWidth: 760, alignSelf: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   title: { fontSize: 17, fontWeight: "800" },
@@ -593,12 +742,6 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     marginTop: 10,
   },
-  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 20 },
-  modalCard: { borderWidth: 1, borderRadius: 16, padding: 18 },
-  modalTitle: { fontSize: 17, fontWeight: "800", marginBottom: 8 },
   inputLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 1, marginTop: 12, marginBottom: 4 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  modalButtons: { flexDirection: "row", gap: 10, marginTop: 18 },
-  modalBtn: { flex: 1, borderWidth: 1, borderRadius: 10, paddingVertical: 12, alignItems: "center" },
-  modalBtnPrimary: { borderWidth: 0 },
 });

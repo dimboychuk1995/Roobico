@@ -325,6 +325,36 @@
 			calculateOrderTotal();
 		}
 
+		// ── «Add to supply»: строка заказа / скана / письма — не парт, а
+		// расходник. Её сумма переезжает в Non inventory amount типом shop
+		// supply; парт не создаётся, склад не меняется, итог заказа тот же.
+		// Подпись — как supply_description в services/order_lines.py.
+		const SUPPLY_BTN_TITLE = "Not a stock part: put the cost of this line on the order as shop supply";
+
+		function supplyDescription(partNumber, description) {
+			return [partNumber, description]
+				.map((s) => String(s || "").trim())
+				.filter(Boolean)
+				.join(" — ")
+				.slice(0, 200)
+				.trim();
+		}
+
+		/* true — supply-строка добавлена; иначе причина показана в диалоге. */
+		function addSupplyLine(partNumber, description, amount) {
+			clearError();
+			const text = supplyDescription(partNumber, description);
+			const sum = Number(Number(amount || 0).toFixed(2));
+			if (!text) { showError("Enter a part number or a description for this line first."); return false; }
+			if (!(sum > 0)) { showError("Enter the price of this line first: a supply amount must be greater than 0."); return false; }
+			// Пустая строка-заготовка внизу таблицы остаётся последней.
+			nonInventoryBody.querySelectorAll("tr").forEach((tr) => { if (!nonInventoryRowHasData(tr)) tr.remove(); });
+			appendNonInventoryRow("shop_supply", text, sum, false);
+			ensureTrailingNonInventoryRow(false);
+			calculateOrderTotal();
+			return true;
+		}
+
 		function collectNonInventoryAmounts() {
 			const rows = Array.from(nonInventoryBody.querySelectorAll("tr"));
 			const lines = [];
@@ -637,9 +667,9 @@
 
 			let lines = "";
 			if (unmatched.length > 0) {
-				lines += `<div class="mt-2"><strong>Lines from the email not found in the parts catalog:</strong> <span class="text-muted">create them as parts (they are added to the order), or leave them and they will be dropped on confirm.</span></div>`;
+				lines += `<div class="mt-2"><strong>Lines from the email not found in the parts catalog:</strong> <span class="text-muted">create them as parts (they are added to the order), add them to supply if they are consumables, or leave them and they will be dropped on confirm.</span></div>`;
 				lines += `<div class="table-responsive mt-1"><table class="table table-sm table-bordered mb-0"><thead><tr>`;
-				lines += `<th style="min-width:140px;">Part #</th><th style="min-width:200px;">Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:130px;">Action</th>`;
+				lines += `<th style="min-width:140px;">Part #</th><th style="min-width:200px;">Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:1%;">Action</th>`;
 				lines += `</tr></thead><tbody>`;
 				for (const item of unmatched) {
 					lines += `<tr data-scan-unmatched="1" data-email-unmatched="1">
@@ -648,7 +678,7 @@
 						<td><input type="number" class="form-control form-control-sm scan-new-qty" min="1" step="1" value="${Number(item.quantity || 1)}"></td>
 						<td><input type="number" class="form-control form-control-sm scan-new-price" min="0" step="0.01" value="${Number(item.price || 0).toFixed(2)}"></td>
 						<td class="text-end scan-line-total">$${scanLineTotal(item.quantity, item.price)}</td>
-						<td><button type="button" class="btn btn-sm btn-outline-primary create-scanned-part-btn"><i class="bi bi-plus-lg me-1"></i>Create & Add</button></td>
+						<td class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary create-scanned-part-btn"><i class="bi bi-plus-lg me-1"></i>Create & Add</button> <button type="button" class="btn btn-sm btn-outline-secondary scan-to-supply-btn" title="${SUPPLY_BTN_TITLE}">Add to supply</button></td>
 					</tr>`;
 				}
 				lines += `</tbody></table></div>`;
@@ -659,14 +689,17 @@
 			emailReviewBox.classList.remove("d-none");
 		}
 
-		function countUnresolvedEmailLines() {
-			if (!emailReviewLines) return 0;
-			let n = 0;
-			emailReviewLines.querySelectorAll("tr[data-email-unmatched]").forEach((tr) => {
+		// Строки письма, которые ещё не стали ни партом, ни supply.
+		function unresolvedEmailRows() {
+			if (!emailReviewLines) return [];
+			return Array.from(emailReviewLines.querySelectorAll("tr[data-email-unmatched]")).filter((tr) => {
 				const btn = tr.querySelector(".create-scanned-part-btn");
-				if (btn && !btn.disabled) n += 1;
+				return !!btn && !btn.disabled;
 			});
-			return n;
+		}
+
+		function countUnresolvedEmailLines() {
+			return unresolvedEmailRows().length;
 		}
 
 		async function saveOrderChanges(orderId) {
@@ -1122,6 +1155,8 @@
 
 			const tr = document.createElement("tr");
 			tr.setAttribute("data-part-id", pid);
+			tr.setAttribute("data-part-number", pn);
+			tr.setAttribute("data-part-description", desc);
 			tr.setAttribute("data-core-has-charge", coreHasCharge ? "true" : "false");
 			tr.setAttribute("data-core-cost", coreCost);
 			tr.innerHTML = `
@@ -1136,7 +1171,8 @@
 					${corePriceCell}
 				</td>
 				<td class="text-end fw-semibold line-total">$0.00</td>
-				<td class="text-end">
+				<td class="text-end text-nowrap">
+					<button type="button" class="btn btn-sm btn-outline-secondary item-to-supply-btn" title="${SUPPLY_BTN_TITLE}">Add to supply</button>
 					<button type="button" class="btn btn-sm btn-outline-danger remove-item-btn">Remove</button>
 				</td>
 			`;
@@ -1183,12 +1219,18 @@
 
 				const tr = document.createElement("tr");
 				tr.setAttribute("data-part-id", item.part_id);
+				tr.setAttribute("data-part-number", item.part_number || "");
+				tr.setAttribute("data-part-description", item.description || "");
 				tr.setAttribute("data-core-has-charge", coreHasCharge ? "true" : "false");
 				tr.setAttribute("data-core-cost", coreCost.toFixed(2));
 
 				const removeBtn = isReceived
 					? `<button type="button" class="btn btn-sm btn-outline-danger remove-item-btn" disabled title="Unreceive order to delete items">Remove</button>`
 					: `<button type="button" class="btn btn-sm btn-outline-danger remove-item-btn">Remove</button>`;
+				// Принятый заказ не правится — кнопки supply в нём нет.
+				const supplyBtn = isReceived
+					? ""
+					: `<button type="button" class="btn btn-sm btn-outline-secondary item-to-supply-btn" title="${SUPPLY_BTN_TITLE}">Add to supply</button>`;
 
 				tr.innerHTML = `
 					<td class="fw-semibold">${escapeHtml(item.part_number)}</td>
@@ -1203,7 +1245,8 @@
 						${corePriceCell}
 					</td>
 					<td class="text-end fw-semibold line-total">$0.00</td>
-					<td class="text-end">
+					<td class="text-end text-nowrap">
+						${supplyBtn}
 						${removeBtn}
 					</td>
 				`;
@@ -1312,6 +1355,19 @@
 		});
 
 		itemsBody.addEventListener("click", function (e) {
+			const btn = e.target.closest(".item-to-supply-btn");
+			if (!btn || btn.disabled || vendorSelect.disabled) return;
+			const tr = btn.closest("tr[data-part-id]");
+			if (!tr) return;
+			// Сумма — как в колонке Total, вместе с включённым core charge.
+			const amount = parseFloat((tr.querySelector(".line-total")?.textContent || "").replace("$", ""));
+			if (!addSupplyLine(tr.getAttribute("data-part-number"), tr.getAttribute("data-part-description"), amount)) return;
+			tr.remove();
+			ensureEmptyRowShown();
+			calculateOrderTotal();
+		});
+
+		itemsBody.addEventListener("click", function (e) {
 			const btn = e.target.closest(".remove-item-btn");
 			if (!btn) return;
 			
@@ -1402,10 +1458,19 @@
 				items.push({ part_id: pid, quantity: qty, price: price, include_core: includeCore });
 			}
 
-			return {
-				rows,
-				payload: { vendor_id: vendorId, order_date: orderDate, items, non_inventory_amounts: nonInventoryPayload.lines },
-			};
+			const payload = { vendor_id: vendorId, order_date: orderDate, items, non_inventory_amounts: nonInventoryPayload.lines };
+			// Заказ из почты: сервер оставит в нём только нерешённые строки. Иначе
+			// после Save уже добавленная строка снова ждала бы решения и попала бы
+			// в заказ второй раз.
+			if (emailReviewLines?.querySelector("tr[data-email-unmatched]")) {
+				payload.unmatched_items = unresolvedEmailRows().map((tr) => ({
+					part_number: tr.querySelector(".scan-new-pn")?.value || "",
+					description: tr.querySelector(".scan-new-desc")?.value || "",
+					quantity: tr.querySelector(".scan-new-qty")?.value || "1",
+					price: tr.querySelector(".scan-new-price")?.value || "0",
+				}));
+			}
+			return { rows, payload };
 		}
 
 		// Снимок «сырого» состояния формы заказа: вендор, дата, строки партов
@@ -1515,8 +1580,7 @@
 					const p = tr.querySelector(".price-input");
 					if (q) q.disabled = true;
 					if (p) p.disabled = true;
-					const rm = tr.querySelector(".remove-item-btn");
-					if (rm) rm.disabled = true;
+					tr.querySelectorAll(".remove-item-btn, .item-to-supply-btn").forEach((b) => { b.disabled = true; });
 				});
 
 				Array.from(nonInventoryBody.querySelectorAll("input,button")).forEach((el) => {
@@ -1956,7 +2020,7 @@
 					if (matched.length > 0) {
 						details += `<div class="mt-2"><strong>Matched parts:</strong></div>`;
 						details += `<div class="table-responsive mt-1"><table class="table table-sm table-bordered mb-0"><thead><tr>`;
-						details += `<th>Part #</th><th>Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:100px;">Action</th>`;
+						details += `<th>Part #</th><th>Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:1%;">Action</th>`;
 						details += `</tr></thead><tbody>`;
 						for (const item of matched) {
 							const mp = item.matched_part;
@@ -1974,7 +2038,7 @@
 								<td><input type="number" class="form-control form-control-sm scan-match-qty" min="1" step="1" value="${item.quantity}"></td>
 								<td><input type="number" class="form-control form-control-sm scan-match-price" min="0" step="0.01" value="${Number(item.price).toFixed(2)}" ${scanPriceTitle(item)}></td>
 								<td class="text-end scan-line-total">$${scanLineTotal(item.quantity, item.price)}</td>
-								<td><button type="button" class="btn btn-sm btn-primary add-scanned-matched-btn"><i class="bi bi-plus-lg me-1"></i>Add</button></td>
+								<td class="text-nowrap"><button type="button" class="btn btn-sm btn-primary add-scanned-matched-btn"><i class="bi bi-plus-lg me-1"></i>Add</button> <button type="button" class="btn btn-sm btn-outline-secondary scan-to-supply-btn" title="${SUPPLY_BTN_TITLE}">Add to supply</button></td>
 							</tr>`;
 						}
 						details += `</tbody></table></div>`;
@@ -1987,7 +2051,7 @@
 					if (unmatched.length > 0) {
 						details += `<div class="mt-3"><strong>New parts (not in database):</strong></div>`;
 						details += `<div class="table-responsive mt-1"><table class="table table-sm table-bordered mb-0"><thead><tr>`;
-						details += `<th style="min-width:140px;">Part #</th><th style="min-width:200px;">Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:130px;">Action</th>`;
+						details += `<th style="min-width:140px;">Part #</th><th style="min-width:200px;">Description</th><th style="width:80px;">Qty</th><th style="width:110px;">Price</th><th style="width:100px;" class="text-end">Total</th><th style="width:1%;">Action</th>`;
 						details += `</tr></thead><tbody>`;
 						for (const item of unmatched) {
 							details += `<tr data-scan-unmatched="1">
@@ -1996,7 +2060,7 @@
 								<td><input type="number" class="form-control form-control-sm scan-new-qty" min="1" step="1" value="${item.quantity}"></td>
 								<td><input type="number" class="form-control form-control-sm scan-new-price" min="0" step="0.01" value="${Number(item.price).toFixed(2)}" ${scanPriceTitle(item)}></td>
 								<td class="text-end scan-line-total">$${scanLineTotal(item.quantity, item.price)}</td>
-								<td><button type="button" class="btn btn-sm btn-outline-primary create-scanned-part-btn"><i class="bi bi-plus-lg me-1"></i>Create & Add</button></td>
+								<td class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary create-scanned-part-btn"><i class="bi bi-plus-lg me-1"></i>Create & Add</button> <button type="button" class="btn btn-sm btn-outline-secondary scan-to-supply-btn" title="${SUPPLY_BTN_TITLE}">Add to supply</button></td>
 							</tr>`;
 						}
 						details += `</tbody></table></div>`;
@@ -2201,6 +2265,38 @@
 			btn.classList.remove("btn-primary");
 			btn.classList.add("btn-success");
 			btn.disabled = true;
+			tr.querySelector(".scan-to-supply-btn")?.remove();
+		});
+
+		// ── Строка скана / письма → supply ───────────────────────────────
+		onDocument("click", function (e) {
+			const btn = e.target.closest(".scan-to-supply-btn");
+			if (!btn || vendorSelect.disabled) return;
+			const tr = btn.closest("tr[data-scan-matched], tr[data-scan-unmatched]");
+			if (!tr) return;
+
+			const isNew = tr.hasAttribute("data-scan-unmatched");
+			const added = addSupplyLine(
+				isNew ? tr.querySelector(".scan-new-pn")?.value : tr.querySelector("td strong")?.textContent,
+				isNew ? tr.querySelector(".scan-new-desc")?.value : tr.querySelector("td.text-muted")?.textContent,
+				scanLineTotal(
+					tr.querySelector(".scan-match-qty, .scan-new-qty")?.value,
+					tr.querySelector(".scan-match-price, .scan-new-price")?.value,
+				),
+			);
+			if (!added) return;
+			// Строка решена: вторая кнопка гаснет, поэтому «Add All» / «Create &
+			// Add All» и счётчик нерешённых строк письма её пропускают.
+			const other = tr.querySelector(".add-scanned-matched-btn, .create-scanned-part-btn");
+			if (other) {
+				other.disabled = true;
+				other.classList.add("d-none");
+			}
+			tr.querySelectorAll("input").forEach((inp) => { inp.disabled = true; });
+			btn.innerHTML = `<i class="bi bi-check-lg me-1"></i>In supply`;
+			btn.classList.remove("btn-outline-secondary");
+			btn.classList.add("btn-success");
+			btn.disabled = true;
 		});
 
 		// ── Add all matched parts ────────────────────────────────────────
@@ -2232,6 +2328,7 @@
 				createBtn.classList.add("btn-success");
 				createBtn.disabled = true;
 			}
+			tr.querySelector(".scan-to-supply-btn")?.remove();
 			tr.querySelectorAll("input").forEach(inp => inp.disabled = true);
 		}
 
